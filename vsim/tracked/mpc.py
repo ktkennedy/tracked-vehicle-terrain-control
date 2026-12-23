@@ -1,6 +1,6 @@
 """궤도 차량 경로 추종 MPC. 입력은 좌우 궤도 속도 [uL, uR].
 
-Frenet 상태 x = [s, ey, epsi, vx, vy, r] 는 vsim.control.mpc_frenet 과 같다 (관측과 오차 정의 재사용).
+상태는 도로 좌표 x = [s, ey, epsi, vx, vy, r] (model.py 머리말).
 예측 모델은 둘 중 하나:
   'kin'  미끄럼 없는 기구학 (vx = (uL+uR)/2, vy = 0, r = (uR-uL)/B)
   'dyn'  미끄럼을 아는 동역학 (model.frenet_deriv, 모델이 가정하는 토양으로)
@@ -193,7 +193,6 @@ class TrackedMPC:
         self.kin_fn = kin_fn
         self.solver_opts = solver_opts
         self.residual = residual
-        self.mine: list = []
         self._dirty = True
         self.reset()
 

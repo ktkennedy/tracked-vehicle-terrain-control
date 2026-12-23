@@ -36,6 +36,7 @@ svg{display:block;width:100%;touch-action:none;user-select:none;-webkit-user-sel
 .dot{fill:var(--bg);stroke:var(--clay);stroke-width:2.5;cursor:grab}.dot.on{fill:var(--hot);stroke:var(--hot)}.hit{fill:transparent;cursor:grab}
 .strip{margin-top:6px}.strip h2{display:inline;font-size:15px}
 #chk{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:15px}#chk li{display:grid;grid-template-columns:5.2em minmax(0,1fr);gap:8px}#chk b{color:var(--mut)}#chk .no b{color:var(--hot)}
+#cmd{margin:0;padding:0 0 0 22px;display:grid;gap:10px;font-size:14px}#cmd div{display:flex;gap:6px;align-items:stretch;margin-top:4px}#cmd code{flex:1;min-width:0;padding:7px 10px;background:var(--soft);border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;user-select:all}#cmd button{flex:none;padding:0 10px;font-size:13px}.warn{color:var(--hot);font-weight:600}
 .g4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.g4 label{font-size:14px;color:var(--mut)}.g4 input{width:100%}
 #key{font-size:13px;display:flex;align-items:center;gap:8px;color:var(--mut)}#key i{flex:1;height:10px;border-radius:5px}
 #msg{position:fixed;z-index:9;left:50%;bottom:16px;transform:translateX(-50%);width:max-content;max-width:min(92vw,560px);padding:12px 18px;border-radius:6px;background:#231c14;color:#fff;font-weight:600;box-shadow:0 4px 18px #0006}[hidden]{display:none!important}
@@ -78,16 +79,20 @@ label.file{display:inline-flex;align-items:center;min-height:44px;border:1px sol
   <small id="lognote"></small></div>
  <div class="sec" id="learn" hidden><h2>학습 결과</h2><div id="cvl" class="cv"></div><div class="scroll"><table id="laps"></table></div><div class="scroll"><table id="vals"></table></div><div id="bobox" hidden><h2>베이지안 최적화 수렴</h2><div class="row" id="bok"></div><div id="cvb" class="cv"></div><small id="bonote"></small></div><small>정답은 비교용이고 학습에는 쓰지 않았습니다. 모두 가정값입니다.</small></div>
  <div class="sec"><h2>이 도로를 달릴 수 있나</h2><ul id="chk"></ul></div>
- <div class="sec"><h2>저장하고 시뮬레이터에 넣기</h2><small>고친 도로는 이 브라우저에 자동으로 남습니다. 파일로 가지려면 아래 버튼을 누르세요.</small>
+ <div class="sec" id="savebox"><h2>저장하고 시뮬레이터에서 달리기</h2><small>고친 도로는 이 브라우저에 자동으로 남습니다. 달려 보려면 맵 이름(영문)을 정하고 파일로 받으세요.</small>
   <div class="row"><input type="text" id="name" value="my_road" aria-label="맵 이름 (영문)" maxlength="40"><button id="save" class="main">맵 파일 받기</button></div>
-  <small>zip을 저장소 폴더(vsim이 있는 곳)에 풀고 아래를 실행합니다. 끝나면 도는 모습이 3D로 열립니다. learn_road.py로 바꾸면 학습까지 하고, 뒤에 --bo를 붙이면 베이지안 최적화로 계획을 고릅니다.</small>
-  <div class="scroll"><code id="cmd"></code></div>
+  <small id="rename" class="warn" hidden></small>
+  <small>받은 zip은 풀지 않아도 됩니다. 저장소 폴더에서 연 명령 창(cmd 또는 PowerShell)에 아래 명령을 차례로 넣습니다. 명령이 끝나면 3D 화면이 열립니다.</small>
+  <ol id="cmd"></ol>
+  <small>맵 이름을 바꾸면 위 명령도 함께 바뀝니다. 브라우저가 다른 폴더에 받았다면 1번의 경로만 바꾸세요.</small>
   <div class="row"><label class="file">불러오기<input type="file" id="file" multiple accept=".txt,.json"></label><small style="flex:1 1 160px">주행 json, road_edit.json, 또는 맵의 Traj 폴더 txt 파일 전부</small></div></div>
  <details class="sec"><summary>점 값 표와 이 화면의 한계</summary><div class="scroll"><table id="tab"></table></div>
   <small>맵 파일에는 길 모양, 폭, 높이, 뱅크만 들어갑니다. 도로 밖 언덕, 나무, 바큇자국은 보기용이고 요철과 돌은 시뮬레이션에 없습니다. 궤도차량 모델은 경사만 쓰고 뱅크는 무시합니다. 추진력은 저장소의 가정값(15 t, 흙 'real')으로 계산합니다.</small></details>
 </div></div>
 <!--BOOT-->
+<script>/* road_view.html?run=이름 이면 demo/이름.js 의 주행 기록을 연다 */ { const q = new URLSearchParams(location.search).get('run'); if (q && /^[\w-]+$/.test(q) && !window.ROAD_BOOT) document.write('<script src="demo/' + q + '.js"><\/script>'); }</script>
 <script src="roads.js"></script>
+<script>if (typeof ROADS === 'undefined') document.getElementById('wait').textContent = '이 파일은 화면의 소스입니다. 같은 폴더의 road_view.html을 여세요. (This is the source page. Open road_view.html in the same folder.)';</script>
 <script src="three.min.js"></script>
 <script src="soft.js"></script>
 <script src="road.js"></script>

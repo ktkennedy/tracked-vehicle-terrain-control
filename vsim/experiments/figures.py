@@ -37,7 +37,7 @@ def save(fig, name: str, note: str, y: float = -0.04) -> None:
 
 
 def load(*parts):
-    with open(os.path.join(ROOT, "results", *parts)) as f:
+    with open(os.path.join(ROOT, "results", *parts), encoding="utf-8") as f:
         return json.load(f)
 
 

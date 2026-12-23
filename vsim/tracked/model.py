@@ -142,7 +142,7 @@ def global_deriv(x, u, p: TrackedParams, soil: SoilParams, op=NP, slip_fn=None):
 
 
 def frenet_kinematics(x, kappa, op=NP):
-    """Frenet 위치 미분 (s', ey', epsi') — vsim.control.frenet_model 과 같은 식."""
+    """도로 좌표의 위치 미분 (s', ey', epsi'). kappa: 중심선 곡률."""
     ey, epsi, vx, vy, r = x[1], x[2], x[3], x[4], x[5]
     s_dot = (vx * op.cos(epsi) - vy * op.sin(epsi)) / (1.0 - ey * kappa)
     return s_dot, vx * op.sin(epsi) + vy * op.cos(epsi), r - kappa * s_dot

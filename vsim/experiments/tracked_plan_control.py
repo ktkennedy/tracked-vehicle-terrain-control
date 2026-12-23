@@ -3,6 +3,7 @@
     python -m vsim.experiments.tracked_plan_control --part grade  [--jobs 4] [--out results/plan_control]
     python -m vsim.experiments.tracked_plan_control --part speed
     python -m vsim.experiments.tracked_plan_control --part gp
+    python -m vsim.experiments.tracked_plan_control --part ident
 
 절차 (모든 부분 공통)
   1. 자료: 이론 토양 모델로 만든 느린 계획(v_max 4 m/s, 경사 6 %)을 이론 모델 MPC 로 한 바퀴. 속도 칸에 측정 잡음을 넣는다
@@ -12,6 +13,7 @@
   grade  경사 3, 6, 9, 12 % x (계획, 제어) 네 조합
   speed  경사 9 % 에서 이론 계획의 최고 속도를 낮춰 가며 (계획 모델 대신 속도 조정으로 해결되는지)
   gp     외란 GP 를 계획/제어 어느 쪽에 넣는지 (좌우 편차를 모델에 넣지 않은 경우)
+  ident  2 에서 추정한 값 자체 (처음 가정, 잡음 시드별 추정, 플랜트의 값). 주행은 하지 않는다
 성공 = 완주하고 차체 옆면이 가장자리를 넘지 않음 (edge_margin_min >= 0). 차량·토양·경사·잡음은 모두 가정값이다.
 """
 from __future__ import annotations
@@ -30,7 +32,7 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from vsim.plan.tracked_mintime import TrackedPlanLimits, plan_tracked, to_reference
-from vsim.tracked.offroad import (LearnedModel, Steps, drive, fit_gated_gp, identify, make_controller, make_scene)
+from vsim.tracked.offroad import (Hidden, LearnedModel, Steps, drive, fit_gated_gp, identify, make_controller, make_scene)
 from vsim.tracked.params import SOILS
 
 GRADES = (0.03, 0.06, 0.09, 0.12)
@@ -59,6 +61,20 @@ def learn(steps: Steps, seed: int, with_wear: bool = True, gp: bool = False) -> 
     soil, wear = identify(st, p, SOILS["theory"], with_wear=with_wear)
     g = fit_gated_gp(st, p, soil, wear)[0] if gp else None
     return LearnedModel(soil, g, "learned", wear)
+
+
+def soil_values(soil, wear: float, **tag) -> Dict:
+    """추정값 표의 한 줄. F_max = 평지에서 궤도 하나의 최대 추진력 A c + W_t tan(phi) [kN]."""
+    p = make_scene().params
+    return dict(tag, F_max=1e-3 * float(p.A * soil.c + p.W_track * np.tan(soil.phi)), c=float(soil.c), phi=float(soil.phi),
+                K=float(soil.K), mu_t=float(soil.mu_t), f_r=float(soil.f_r), wear=float(wear))
+
+
+def ident_rows(steps: Steps, ex) -> List[Dict]:
+    L = ex.map(learn, [steps] * len(SEEDS), SEEDS)
+    return [soil_values(SOILS["theory"], 0.0, name="first guess")] + \
+           [soil_values(m.soil, m.wear, name="identified", seed=s) for s, m in zip(SEEDS, L)] + \
+           [soil_values(SOILS["real"], Hidden().wear_R, name="plant")]
 
 
 def evaluate(grade: float, plan_model: LearnedModel, ctrl_model: LearnedModel, **limits) -> Dict:
@@ -122,15 +138,15 @@ def summarize(rows: List[Dict], keys) -> None:
 def run(part: str, jobs: int = 4, out: Optional[str] = None) -> List[Dict]:
     steps = collect()
     with ProcessPoolExecutor(jobs) as ex:
-        rows = list(ex.map(_job, jobs_for(part, steps, ex)))
+        rows = ident_rows(steps, ex) if part == "ident" else list(ex.map(_job, jobs_for(part, steps, ex)))
     if out:
         os.makedirs(out, exist_ok=True)
-        with open(os.path.join(out, f"{part}.json"), "w") as f:
+        with open(os.path.join(out, f"{part}.json"), "w", encoding="utf-8") as f:
             json.dump(rows, f, indent=1)
     return rows
 
 
-KEYS = dict(grade=("grade", "plan", "control"), speed=("plan", "control", "v_max", "eta"), gp=("plan", "control"))
+KEYS = dict(grade=("grade", "plan", "control"), speed=("plan", "control", "v_max", "eta"), gp=("plan", "control"), ident=())
 
 
 def main(argv=None) -> int:
@@ -141,7 +157,13 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     for part in a.part or ["grade"]:
         print(f"[{part}]")
-        summarize(run(part, a.jobs, a.out), KEYS[part])
+        rows = run(part, a.jobs, a.out)
+        if part == "ident":
+            for r in rows:
+                print(f"{r['name']:>12s} {str(r.get('seed', '')):>2s}  최대 추진력 {r['F_max']:.1f} kN, mu_t {r['mu_t']:.3f}, f_r {r['f_r']:.4f}, "
+                      f"K {1e3 * r['K']:.0f} mm, 마모 {100 * r['wear']:.1f} %")
+        else:
+            summarize(rows, KEYS[part])
     return 0
 
 

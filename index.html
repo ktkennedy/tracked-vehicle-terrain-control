@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tracked vehicle on sloped terrain: 3D replays</title>
+<style>
+  body { margin: 0; font: 17px/1.6 system-ui, "Malgun Gothic", sans-serif; color: #241c14; background: #f4ede1; }
+  main { max-width: 720px; margin: 0 auto; padding: 40px 20px 60px; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0 0 8px; }
+  p { margin: 0 0 22px; color: #5c5044; }
+  a.card { display: block; padding: 16px 18px; margin: 0 0 12px; background: #fff; border: 1px solid #dccfbb; border-radius: 10px; color: inherit; text-decoration: none; }
+  a.card:hover, a.card:focus-visible { border-color: #b3401f; outline: none; }
+  a.card b { display: block; font-size: 18px; }
+  a.card span { color: #5c5044; font-size: 15px; }
+  footer { margin-top: 26px; font-size: 15px; color: #5c5044; }
+  footer a { color: #8a3216; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tracked vehicle on sloped terrain: 3D replays</h1>
+  <p>Simulation with assumed vehicle and soil values. The pages run in the browser and need no installation. Their interface is in Korean.<br>
+     궤도차량 시뮬레이션의 3D 재생입니다. 모든 값은 가정값입니다.</p>
+  <a class="card" href="viewer/road_view.html?run=learn_tracked_hill12_bo"><b>12 % course, before and after learning</b>
+     <span>Red leaves the road with the wrong soil. Green drives after five learning updates with Bayesian optimisation.<br>12 % 코스의 학습 전(빨강)과 학습 5번 + 베이지안 최적화 후(초록)</span></a>
+  <a class="card" href="viewer/road_view.html?run=learn_offroad_loop_bo"><b>Off-road loop, before and after learning</b>
+     <span>386 m loop with grades up to 15 %.<br>비포장 순환로 (386 m, 경사 최대 15 %)</span></a>
+  <a class="card" href="viewer/road_view.html"><b>Road maker</b>
+     <span>Draw a road, set its hills, and download it as a map for the simulator.<br>도로 만들기: 길과 언덕을 그려 맵 파일로 받기</span></a>
+  <footer>Code, equations and results: <a href="https://github.com/ktkennedy/tracked-vehicle-terrain-control">github.com/ktkennedy/tracked-vehicle-terrain-control</a></footer>
+</main>
+</body>
+</html>

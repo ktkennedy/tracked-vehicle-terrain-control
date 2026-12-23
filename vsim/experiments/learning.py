@@ -3,13 +3,14 @@
     python -m vsim.experiments.learning                 도로 3 x 방법 2 x 잡음 2 = learn_road.py 12번 (4코어에서 약 40분)
     python -m vsim.experiments.learning --jobs 1        한 번에 하나씩
 
-learn_road.py 를 조건마다 runs/learning/<도로>_<방법>_<잡음>/ 에서 돌리고 results/learning/learning.json 에 모은다.
+learn_road.py 를 조건마다 runs/learning/<도로>_<방법>_<잡음>/ 에서 돌리고 results/learning/ 의 learning.json 과 log.txt 에 모은다.
 이미 끝난 조건은 다시 돌리지 않는다 (다시 하려면 그 폴더를 지운다).
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -38,7 +39,7 @@ def run(case) -> None:
     cwd.mkdir(parents=True, exist_ok=True)
     with open(cwd / "log.txt", "w", encoding="utf-8") as log:
         subprocess.run([sys.executable, str(ROOT / "learn_road.py"), str(ROOT / "maps" / road), *METHODS[method], "--seed", str(seed), "--no-open"],
-                       cwd=cwd, stdout=log, stderr=subprocess.STDOUT, check=True)
+                       cwd=cwd, stdout=log, stderr=subprocess.STDOUT, check=True, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     print("끝:", *case, flush=True)
 
 
@@ -57,6 +58,13 @@ def compact(case) -> dict:
     return dict(road=case[0], method=case[1], seed=case[2], laps=laps)
 
 
+def combined_log(case) -> str:
+    """조건 하나의 화면 출력. 파일 위치를 알리는 줄은 뺀다 (공개하는 기록에 내 컴퓨터의 폴더 이름이 들어가지 않게)."""
+    text = (result_file(*case).parent.parent / "log.txt").read_text(encoding="utf-8")
+    keep = [ln for ln in text.splitlines() if not ln.startswith(("저장:", "3D 화면:", "수렴 그림:")) and str(ROOT) not in ln]
+    return "\n".join(["=== " + "_".join(map(str, case))] + keep) + "\n"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--jobs", type=int, default=4, help="동시에 돌리는 수 (코어 수 이하)")
@@ -67,6 +75,8 @@ def main() -> None:
     rows = [compact(c) for c in cases]
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+    OUT.with_name("log.txt").write_text("\n".join(combined_log(c) for c in sorted(cases, key=lambda c: "_".join(map(str, c)))),
+                                        encoding="utf-8", newline="\n")
     for r in rows:
         print(f"{r['road']:15s} {r['method']:5s} seed {r['seed']}: " + ", ".join(
             (f"{q['lap_time']:.1f}" if q["completed"] else "이탈") + ("" if q["success"] or not q["completed"] else "*") for q in r["laps"]))

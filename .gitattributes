@@ -1,0 +1,7 @@
+# GitHub 의 언어 통계와 diff 에서 빼는 파일
+viewer/three.min.js linguist-vendored
+viewer/road_view.html linguist-generated
+viewer/demo/*.js linguist-generated
+*.gif binary
+*.png binary
+*.jpg binary

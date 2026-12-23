@@ -8,7 +8,7 @@ const snap = () => JSON.stringify(doc);
 let sayT = 0; const say = m => { $('msg').textContent = m; $('msg').hidden = !m; clearTimeout(sayT); sayT = setTimeout(() => $('msg').hidden = true, 9000); };
 function push() { undo.push(snap()); if (undo.length > 80) undo.shift(); redo = []; }
 function editable() { if (doc.pts) return; const m = R.L > 1200 ? 40 : 24; doc.pts = toPoints(R, m); doc.dense = null; say(`원본을 점 ${m}개로 옮겨 고칩니다. 원래 맵은 그대로 남습니다.`); }
-const BOOT = window.ROAD_BOOT; function keep() { try { if (doc.pts || (doc.dense && !BOOT)) localStorage.setItem('road-maker', snap()); } catch (e) { } window.claude?.hot?.snapshot?.(() => ({ doc, name: $('name').value })); }
+const BOOT = window.ROAD_BOOT; function keep() { try { if (doc.pts || (doc.dense && !BOOT)) localStorage.setItem('road-maker', snap()); } catch (e) { } }
 
 // ---- 3D
 const LN = {}, T3 = window.THREE; let G = null;
@@ -192,10 +192,17 @@ function fields() {
   $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; $('okz').textContent = '×' + $('kz').value; $('okb').textContent = '×' + $('kb').value; $('okw').textContent = '×' + $('kw').value; $('oex').textContent = $('ex').value + '배'; $('ov').textContent = $('v').value + ' m/s';
   $('chk').innerHTML = checks(R, +$('v').value).map(([ok, m]) => `<li class="${ok ? '' : 'no'}"><b>${ok ? '✓ 괜찮음' : '! 주의'}</b><span>${m}</span></li>`).join('');
   const P = doc.pts || ghost(); $('tab').innerHTML = '<tr><th>점</th><th>거리 m</th><th>높이 m</th><th>뱅크 °</th><th>폭 m</th></tr>' + P.map((p, i) => `<tr><td>${i + 1}</td><td>${(doc.pts ? R.sk[i] : i * R.L / P.length).toFixed(0)}</td><td>${p.z.toFixed(1)}</td><td>${p.bank.toFixed(1)}</td><td>${p.w.toFixed(1)}</td></tr>`).join('');
-  const nm = safe(); $('cmd').textContent = `python drive_road.py maps/${nm}`; key();
+  const nm = safe(); $('cmd').innerHTML = [['한 바퀴 달리기. zip을 maps 폴더에 풀고 달립니다 (약 20초)', `python drive_road.py ~/Downloads/${nm}.zip`], ['학습 5번 (2~3분)', `python learn_road.py maps/${nm}`], ['학습 5번, 계획은 베이지안 최적화로 고르기 (10~20분). --bo를 붙여야 합니다', `python learn_road.py maps/${nm} --bo`]].map(([what, c]) => `<li>${what}<div><code>${c}</code><button type="button">복사</button></div></li>`).join(''); { const typed = $('name').value.trim(), c = clean(typed); $('rename').hidden = typed === nm; $('rename').textContent = RESERVED.has(c) ? `'${c}'은 기본 맵의 이름이라 ${nm}(으)로 저장합니다.` : `맵 이름에는 영문, 숫자, _ , - 만 쓸 수 있어 ${nm}(으)로 저장합니다.`; } key();
 }
 function key() { const m = $('col').value, k = $('key'); k.hidden = m === 'dirt'; const G1 = (a, b) => `linear-gradient(90deg,${a.map(css).join(',')})`; const D = { grade: ['내리막 15 %', G1([BLUE, GREY, RED]), '오르막 15 %'], bank: ['오른쪽 낮음 8°', G1([BLUE, GREY, RED]), '왼쪽 낮음 8°'], use: ['0 %', `linear-gradient(90deg,${css(PALE)},${css(DEEP)} 85%,${css(RED)} 85%)`, '100 % 넘으면 빨강'] }[m]; if (D) k.innerHTML = `<span>${D[0]}</span><i style="background:${D[1]}"></i><span>${D[2]}</span>`; }
-const safe = () => $('name').value.replace(/[^A-Za-z0-9_-]/g, '_').replace(/^_+$/, '') || 'my_road';
+const RESERVED = new Set([...ROADS.map(r => r.id), 'tracked_course']), clean = v => v.replace(/[^A-Za-z0-9_-]/g, '_').replace(/^_+$/, '') || 'my_road';
+$('cmd').onclick = e => {                                      // 복사 단추: 안 되는 환경이면 명령을 선택해 둔다 (Ctrl+C)
+  const b = e.target.closest('button'); if (!b) return;
+  const code = b.previousElementSibling, done = () => { b.textContent = '복사됨'; setTimeout(() => { b.textContent = '복사'; }, 1500); };
+  const pick = () => { const r = document.createRange(); r.selectNodeContents(code); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); try { if (document.execCommand('copy')) done(); } catch (_) { /* 선택만 해 둔다 */ } };
+  (navigator.clipboard ? navigator.clipboard.writeText(code.textContent) : Promise.reject()).then(done, pick);
+};
+const safe = () => { const n = clean($('name').value); return RESERVED.has(n) ? 'my_' + n : n; };   // 기본 맵은 덮어쓰지 않게 이름을 바꾼다
 function compute() { gh = null; R = doc.pts ? fromPoints(doc.pts) : fromDense(doc.dense || preset(doc.base)); }
 function refresh(o = {}) { compute(); build3d(o.fast); if (!o.fast) logList(); charts(); plan(); fields(); if (o.fit) fit(); pose(); if (!o.fast) keep(); }
 
@@ -210,7 +217,7 @@ function logList() {
 }
 function logNote() {
   const l = curLog(), m = l?.metrics, f = (v, d = 1) => Number.isFinite(v) ? v.toFixed(d) : '-'; $('hzkey').hidden = !l?.horizon; $('hzbox').hidden = !l;
-  $('lognote').textContent = !l ? '' : (done(l) ? `한 바퀴 ${f(m.lap_time)}초 완주, 계획에서 최대 ${f(m.dev_max)} m 벗어남.` : `도로를 벗어나 ${f(l.log.t.at(-1), 0)}초에 중단. 계획에서 최대 ${f(m.dev_max)} m 벗어남.`) + ' 궤도차량 MPC를 실제로 돌린 기록입니다.' + (l.horizon ? '' : ' 예전 기록이라 예측 구간이 없습니다. drive_road.py를 새것으로 바꿔 다시 실행하면 생깁니다.');
+  $('lognote').textContent = !l ? '' : (done(l) ? `한 바퀴 ${f(m.lap_time)}초 완주, 계획에서 최대 ${f(m.dev_max)} m 벗어남.` : `도로를 벗어나 ${f(l.log.t.at(-1), 0)}초에 중단. 계획에서 최대 ${f(m.dev_max)} m 벗어남.`) + ' 궤도차량 MPC를 실제로 돌린 기록입니다.' + (l.horizon ? '' : ' 이 기록에는 예측 구간이 없습니다.');
   const V = extra.values, on = logs.some(x => x.label) && V; $('learn').hidden = !on; if (!on) return; converge(logs.filter(x => x.label)); const row = (t, c) => { const r = document.createElement('tr'); for (const x of c) { const e = document.createElement(t); e.textContent = x; r.append(e); } return r; };
   $('laps').replaceChildren(row('th', ['바퀴', '한 바퀴', '계획 이탈', '가장자리 여유']), ...logs.filter(x => x.label).map(x => row('td', [x.label, done(x) ? f(x.metrics.lap_time) + '초' : '이탈', f(x.metrics.dev_max) + ' m', f(x.metrics.edge_margin_min, 2) + ' m'])));
   $('vals').replaceChildren(row('th', ['모델', '최대 추진력', '옆 저항', '궤도 마모']), ...V.map(x => row('td', [x.name, f(x.F_max) + ' kN', f(x.mu_t, 2), f(100 * x.wear) + ' %'])));
@@ -306,9 +313,9 @@ for (const i of [0, 1, 2, 3]) $('c' + i).onclick = () => setCam(i);
 function setPlay(v) { playing = v; $('play').textContent = v ? '멈추기' : '달리기'; if (v && curLog() && t >= Math.max(curLog().log.t.at(-1), ghostLog()?.log.t.at(-1) || 0)) t = 0; }
 $('play').onclick = () => setPlay(!playing);
 
-const saveBlob = async (blob, name) => { if (window.claude?.use) { say('저장 창을 여는 중입니다.'); const d = await Promise.race([claude.use('downloads'), new Promise(r => setTimeout(r, 8000, null))]).catch(() => null); if (!d) return say('이 창에서는 파일 저장이 막혀 있습니다. 대화에 첨부한 비포장도로_만들기.html을 받아 더블클릭하면 저장됩니다.'); try { await d.save({ filename: name, data: blob }); say(`${name}을 저장했습니다. 다운로드 폴더에서 저장소 폴더로 옮겨 압축을 풀어 주세요.`); } catch (e) { say('저장되지 않았습니다. 확인 창에서 저장을 눌러야 파일이 받아집니다.'); } } else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); say(`${name}을 저장했습니다. 다운로드 폴더에서 저장소 폴더로 옮겨 압축을 풀어 주세요.`); } };
+const saveBlob = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
 $('soft').onclick = () => { if (!G) return; try { swap(!soft); say(soft ? '간단 3D로 바꿨습니다. 화질은 낮지만 어디서나 보입니다.' : '원래 3D로 돌아왔습니다.'); } catch (e) { swap(true); say('이 창에서는 간단 3D만 쓸 수 있습니다.'); } };
-$('save').onclick = $('save2').onclick = () => { const nm = safe(); $('name').value = nm; fields(); const bad = checks(R, +$('v').value).slice(1).some(c => !c[0]); saveBlob(zip(mapFiles(R, nm, { kind: 'road_edit', pts: doc.pts || toPoints(R, 40) })), nm + '.zip').then(() => bad && !/막혀|않았/.test($('msg').textContent) && say($('msg').textContent + ' 다만 위의 주의 항목 때문에 시뮬레이터가 실패할 수 있습니다.')); };
+$('save').onclick = $('save2').onclick = () => { const typed = $('name').value, nm = safe(); $('name').value = nm; fields(); const bad = checks(R, +$('v').value).slice(1).some(c => !c[0]); saveBlob(zip(mapFiles(R, nm, { kind: 'road_edit', pts: doc.pts || toPoints(R, 40) })), nm + '.zip'); $('cmd').scrollIntoView({ block: 'nearest' }); say((RESERVED.has(clean(typed)) ? `'${clean(typed)}'은 기본 맵의 이름이라 ${nm}(으)로 바꿨습니다. ` : typed.trim() !== nm ? `맵 이름을 ${nm}(으)로 바꿨습니다. ` : '') + `${nm}.zip을 받았습니다. 저장소 폴더에서 '저장' 칸에 적힌 명령을 실행하세요.` + (bad ? ' 다만 주의 항목 때문에 시뮬레이터가 실패할 수 있습니다.' : '')); };
 $('file').onchange = async e => {
   const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return;
   try { const T = {}; for (const f of fs) T[f.name] = await f.text(); const js = fs.find(f => f.name.endsWith('.json'));
@@ -323,8 +330,12 @@ $('file').onchange = async e => {
 if (!BOOT) setTimeout(() => say('끌면 돌아가고, 휠로 확대합니다. 화면이 비어 있으면 간단 3D를 눌러 주세요.'), 600);
 let last = 0;
 function tick(now) { const dt = Math.min(.1, (now - last) / 1000); last = now; if (playing && !drag) { const l = curLog(); if (l) { const T = Math.max(l.log.t.at(-1), ghostLog()?.log.t.at(-1) || 0); t += dt * +$('rate').value; if (t >= T) { t = T; setPlay(false); } } else s = mod(s + dt * +$('rate').value * +$('v').value, R.L); pose(); G?.take(); } else if (G?.take()) pose(); requestAnimationFrame(tick); }
-function boot(d) { if (BOOT) { doc = { base: 'new', pts: null, dense: BOOT.road }; $('name').value = BOOT.name; } else try { const v = d?.doc || JSON.parse(localStorage.getItem('road-maker') || 'null'); if (v && (v.pts?.length > 4 || v.dense)) { doc = v; if (!v.pts && !v.dense.x) throw 0; } if (d?.name) $('name').value = d.name; } catch (e) { doc = { base: 'offroad_loop', pts: null, dense: null }; }
+function boot() { if (BOOT) { doc = { base: 'new', pts: null, dense: BOOT.road }; $('name').value = BOOT.name; $('name').value = safe(); } else try { const v = JSON.parse(localStorage.getItem('road-maker') || 'null'); if (v && (v.pts?.length > 4 || v.dense)) { doc = v; if (!v.pts && !v.dense.x) throw 0; } } catch (e) { doc = { base: 'offroad_loop', pts: null, dense: null }; }
   roadList(); refresh({ fit: true }); const rs = new ResizeObserver(() => { charts(); plan(); pose(); }); rs.observe($('prof')); rs.observe($('map')); requestAnimationFrame(tick); if (BOOT) { $('first').after($('learn'), $('vw')); takeRun(BOOT.data); }
 }
-const hot = window.claude?.hot; hot?.ready ? hot.ready(boot) : boot(hot?.data);
+boot();
+// 녹화(viewer/record.js)와 바깥 스크립트가 쓰는 손잡이: 시각을 옮기고 카메라를 정한다
+window.roadViewer = { get duration() { const l = curLog(); return l ? Math.max(l.log.t.at(-1), ghostLog()?.log.t.at(-1) || 0) : 0; }, get length() { return R.L; },
+  seek(tm) { setPlay(false); t = tm; pose(); }, cam: setCam, play: setPlay, lines(v) { $('hz').checked = !!v; pose(); },
+  orbit(o) { if (G) { Object.assign(G.o, o); G.dirty(); pose(); } }, get view() { return G ? { ...G.o, ...G.box } : null; } };
 }

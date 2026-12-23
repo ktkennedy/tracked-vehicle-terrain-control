@@ -212,7 +212,7 @@ class Track:
         mpath = os.path.join(map_dir, "meta.yaml")
         if os.path.exists(mpath):
             import yaml
-            with open(mpath) as f:
+            with open(mpath, encoding="utf-8") as f:
                 meta = yaml.safe_load(f) or {}
         inner = outer = None
         ip, op = os.path.join(traj, "innerwall.txt"), os.path.join(traj, "outerwall.txt")

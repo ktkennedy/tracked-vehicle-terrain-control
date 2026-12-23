@@ -34,7 +34,7 @@ def show_values(p, soil, wear):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("map_dir")
+    ap.add_argument("map_dir", metavar="맵", help="맵 폴더(maps/my_road), 맵 이름(my_road), 또는 도로 만들기 화면에서 받은 zip")
     ap.add_argument("--laps", type=int, default=6, help="전체 바퀴 수 (첫 바퀴는 학습 전)")
     ap.add_argument("--bo", nargs="?", type=int, const=70, default=0, metavar="횟수",
                     help="계획을 베이지안 최적화로 고른다. 횟수 = 학습 한 번마다 해 볼 가상 주행 수 (기본 70, 그중 20번은 고르게 뿌림)")
@@ -49,6 +49,8 @@ def main(argv=None):
     from vsim.tracked.offroad import Hidden, LearnedModel, Steps, fit_gated_gp, identify, one_step_rmse
     from vsim.tracked.params import SOILS
     tr, scene = load_scene(a.map_dir)
+    print(f"베이지안 최적화(BO)로 계획을 고른다: 학습마다 가상 주행 {a.bo}번" if a.bo else
+          f"BO 없이 학습한다. BO 로 계획을 고르려면 끝에 --bo 를 붙인다: python learn_road.py {tr.call} --bo")
     p, lim = scene.params, TrackedPlanLimits(v_max=a.vmax, eta=a.eta)
     mdl = LearnedModel(SOILS["theory"], None, "theory", 0.0)
     values = [dict(show_values(p, mdl.soil, 0.0), name="학습 전")]

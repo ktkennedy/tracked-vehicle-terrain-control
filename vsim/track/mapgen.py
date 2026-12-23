@@ -97,7 +97,7 @@ def save_map(track_arrays: Dict, map_dir: str, meta: Optional[Dict] = None) -> s
     m.setdefault("width", args.get("width"))
     m.setdefault("units", "m, rad")
     m.setdefault("generator", args)
-    with open(os.path.join(map_dir, "meta.yaml"), "w") as f:
+    with open(os.path.join(map_dir, "meta.yaml"), "w", encoding="utf-8") as f:
         yaml.safe_dump(_plain(m), f, sort_keys=False, allow_unicode=True)
     return map_dir
 

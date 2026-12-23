@@ -119,3 +119,67 @@ def test_fast_mpc_matches_ipopt(lap):
     a, b = (drive(scene, to_reference(scene, plan), c).metrics for c in (make_controller(scene, mdl), FastMPC(scene, mdl)))
     assert b["status"] == "completed" and b["fallbacks"] == 0
     assert b["lap_time"] == pytest.approx(a["lap_time"], abs=0.3) and b["dev_max"] == pytest.approx(a["dev_max"], abs=0.1)
+
+
+def _zip_of(src_map, name, path, extra=()):
+    """맵 폴더를 도로 만들기 화면이 주는 모양(maps/<이름>/...)의 zip 으로 만든다."""
+    import zipfile
+    with zipfile.ZipFile(path, "w") as z:
+        for f in sorted(src_map.rglob("*")):
+            if f.is_file():
+                z.write(f, f"maps/{name}/{f.relative_to(src_map).as_posix()}")
+        for n in extra:
+            z.writestr(n, "x")
+
+
+def test_map_argument(tmp_path, monkeypatch, capsys):
+    """맵 인자: 폴더, 이름, 받은 zip, zip 을 푼 폴더. 기본 맵의 이름은 덮어쓰지 않는다."""
+    import os
+    import shutil
+    import zipfile
+
+    import drive_road as D
+    src = D.HERE / "maps" / "tracked_hill6"
+    assert D.resolve_map("maps/tracked_hill6") == D.resolve_map("tracked_hill6") == src
+    with pytest.raises(SystemExit, match="tracked_hill12"):                    # 없는 이름이면 지금 있는 맵을 알려 준다
+        D.resolve_map("maps/no_such_road")
+
+    repo, down = tmp_path / "repo", tmp_path / "Downloads"
+    (repo / "maps").mkdir(parents=True)
+    down.mkdir()
+    monkeypatch.setattr(D, "HERE", repo)
+    monkeypatch.chdir(tmp_path)                                                 # 진짜 저장소의 maps/ 를 보지 않게
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    _zip_of(src, "my_road", down / "my_road.zip", extra=("drive_road.py", "maps/my_road/../../evil.txt"))
+    d = D.resolve_map("~/Downloads/my_road.zip")                                # ~ 는 파이썬이 푼다 (cmd, PowerShell 공통)
+    assert d == repo / "maps" / "my_road" and D._is_map(d) and D.map_arg(d) == "maps/my_road"
+    assert sorted(f.name for f in repo.iterdir()) == ["maps"]                    # 맵 파일만 푼다
+    assert D.resolve_map("my_road") == D.resolve_map("maps/my_road") == d
+
+    # 같은 이름으로 다시 받으면 브라우저가 번호를 붙인다. 가장 나중에 받은 것을 쓴다.
+    two = tmp_path / "two"
+    shutil.copytree(src, two)
+    (two / "meta.yaml").write_text("friction: 0.5\n", encoding="utf-8")
+    _zip_of(two, "my_road", down / "my_road (1).zip")
+    os.utime(down / "my_road.zip", (1e9, 1e9))
+    D.resolve_map(str(down / "my_road.zip"))
+    assert (d / "meta.yaml").read_text(encoding="utf-8") == "friction: 0.5\n" and "my_road (1).zip" in capsys.readouterr().out
+
+    _zip_of(src, "tracked_hill12", down / "tracked_hill12.zip")
+    with pytest.raises(SystemExit, match="기본 맵"):
+        D.resolve_map(str(down / "tracked_hill12.zip"))
+    assert not (repo / "maps" / "tracked_hill12").exists()
+
+    with zipfile.ZipFile(down / "my_road.zip") as z:                             # '압축 풀기'로 푼 폴더를 줘도 된다
+        z.extractall(down / "unzipped")
+    shutil.rmtree(d)
+    assert D.resolve_map(str(down / "unzipped")) == d and D._is_map(d)
+    with pytest.raises(SystemExit, match="zip 파일이 없다"):
+        D.resolve_map(str(down / "nothing.zip"))
+
+
+def test_readme_tables_match_results():
+    """README 의 결과 표가 results/ 의 json 과 같은가. 다르면 python -m vsim.experiments.tables 로 고친다."""
+    from vsim.experiments import tables
+    assert tables.main(["--check"]) == 0
