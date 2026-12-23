@@ -90,33 +90,43 @@ The inputs are the two track speeds $u_L, u_R$. There is no steering angle. The 
 
 **Without slip**, the mean of the track speeds drives and their difference turns:
 
-$$v = \frac{u_R + u_L}{2}, \qquad r = \frac{u_R - u_L}{B}$$
+```math
+v = \frac{u_R + u_L}{2}, \qquad r = \frac{u_R - u_L}{B}
+```
 
 **With slip**, the ground speed under each track differs from the track speed. The slip ratio uses a small $v_\epsilon$ to stay finite near standstill:
 
-$$v_{L,R} = v_x \mp \tfrac{B}{2} r, \qquad i_j = \frac{u_j - v_j}{\sqrt{u_j^2 + v_\epsilon^2}}$$
+```math
+v_{L,R} = v_x \mp \tfrac{B}{2} r, \qquad i_j = \frac{u_j - v_j}{\sqrt{u_j^2 + v_\epsilon^2}}
+```
 
 **Thrust** is the Mohr–Coulomb limit times the share that is mobilised. The share is the Janosi–Hanamoto shear relation integrated along the contact length $L$ under uniform pressure:
 
-$$F_j = (A c + W_j \tan\varphi)\ \mathrm{sgn}(i_j)\left[1 - \frac{1 - e^{-|i_j| L / K}}{|i_j| L / K}\right]$$
+```math
+F_j = (A c + W_j \tan\varphi)\ \mathrm{sgn}(i_j)\left[1 - \frac{1 - e^{-|i_j| L / K}}{|i_j| L / K}\right]
+```
 
 **Turning resistance** comes from dragging the tracks sideways. It is summed over $n$ segments at positions $x_k$ along the track, on slope angle $\theta$:
 
-$$F_y = -\sum_k \mu_t \frac{W\cos\theta}{n} \tanh\frac{v_y + r x_k}{v_{lat}}, \qquad M_r = \sum_k x_k F_{y,k}$$
+```math
+F_y = -\sum_k \mu_t \frac{W\cos\theta}{n} \tanh\frac{v_y + r x_k}{v_{lat}}, \qquad M_r = \sum_k x_k F_{y,k}
+```
 
 **Equations of motion**, with rolling resistance $R_j = f_r W_j \tanh(v_j / v_{lat})$:
 
-$$
+```math
 \begin{aligned}
 m(\dot v_x - v_y r) &= F_L + F_R - R_L - R_R - m g \sin\theta \cos e_\psi \\
 m(\dot v_y + v_x r) &= F_y + m g \sin\theta \sin e_\psi \\
 I_z \dot r &= \tfrac{B}{2}(F_R - F_L) - \tfrac{B}{2}(R_R - R_L) + M_r
 \end{aligned}
-$$
+```
 
 **Road coordinates**, with road curvature $\kappa(s)$:
 
-$$\dot s = \frac{v_x \cos e_\psi - v_y \sin e_\psi}{1 - e_y \kappa}, \qquad \dot e_y = v_x \sin e_\psi + v_y \cos e_\psi, \qquad \dot e_\psi = r - \kappa \dot s$$
+```math
+\dot s = \frac{v_x \cos e_\psi - v_y \sin e_\psi}{1 - e_y \kappa}, \qquad \dot e_y = v_x \sin e_\psi + v_y \cos e_\psi, \qquad \dot e_\psi = r - \kappa \dot s
+```
 
 ![Thrust and turning](docs/figures/model.png)
 
@@ -153,7 +163,9 @@ Code: [`model.py`](vsim/tracked/model.py) (forces), [`offroad.py`](vsim/tracked/
 
 The planner optimises one whole lap over distance $s$ with 220 nodes. It uses the same dynamics as the controller.
 
-$$\min \int_0^{S} \frac{ds}{\dot s} + \lambda E + w_{\Delta} \int_0^{S} \left\lVert \frac{du}{ds} \right\rVert^2 ds$$
+```math
+\min \int_0^{S} \frac{ds}{\dot s} + \lambda E + w_{\Delta} \int_0^{S} \left\lVert \frac{du}{ds} \right\rVert^2 ds
+```
 
 $E$ is the energy lost to track slip, rolling and sideways drag. $\lambda = 0$ unless stated. The constraints are:
 
@@ -172,7 +184,9 @@ Code: [`tracked_mintime.py`](vsim/plan/tracked_mintime.py)
 
 Every 0.1 s the controller predicts 12 steps (1.2 s) and applies the first input. $\Delta$ is the difference from the plan and $\delta u$ the change of input between steps:
 
-$$\min \sum_{k=1}^{12} 3\,\Delta e_y^2 + 20\,\Delta e_\psi^2 + 2\,\Delta v_x^2 + \sum_{k=0}^{11} 4\,\lVert \delta u_k \rVert^2 + \text{slack penalty}$$
+```math
+\min \sum_{k=1}^{12} 3\,\Delta e_y^2 + 20\,\Delta e_\psi^2 + 2\,\Delta v_x^2 + \sum_{k=0}^{11} 4\,\lVert \delta u_k \rVert^2 + \text{slack penalty}
+```
 
 - Input and input-rate limits are hard. The road width is soft, so the problem stays solvable after a large error.
 - The controller has no lap-time term. Speed is decided by the plan.
@@ -184,7 +198,9 @@ Code: [`mpc.py`](vsim/tracked/mpc.py)
 
 Six values are fitted to the logged lap by minimising the 0.1 s velocity prediction error: $z = (c, \varphi, K, \mu_t, f_r)$ and the right-track mismatch.
 
-$$\min_z \sum_n \rho\!\left(\frac{\hat v_{n+1}(z) - v_{n+1}}{\sigma}\right) + \rho(z - z_0)$$
+```math
+\min_z \sum_n \rho\!\left(\frac{\hat v_{n+1}(z) - v_{n+1}}{\sigma}\right) + \rho(z - z_0)
+```
 
 $\rho$ is the soft-L1 loss, $\hat v$ and $v$ are the predicted and measured $(v_x, v_y, r)$, and the second term pulls weakly towards the first guess $z_0$.
 

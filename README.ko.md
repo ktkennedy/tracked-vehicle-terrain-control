@@ -90,33 +90,43 @@ flowchart LR
 
 **미끄럼이 없다면** 두 속도의 평균이 전진을, 차이가 회전을 만듭니다.
 
-$$v = \frac{u_R + u_L}{2}, \qquad r = \frac{u_R - u_L}{B}$$
+```math
+v = \frac{u_R + u_L}{2}, \qquad r = \frac{u_R - u_L}{B}
+```
 
 **미끄럼이 있으면** 궤도 속도와 그 아래 지면 속도가 다릅니다. 정지 근처에서도 값이 유한하도록 미끄럼률의 분모에 작은 $v_\epsilon$을 넣습니다.
 
-$$v_{L,R} = v_x \mp \tfrac{B}{2} r, \qquad i_j = \frac{u_j - v_j}{\sqrt{u_j^2 + v_\epsilon^2}}$$
+```math
+v_{L,R} = v_x \mp \tfrac{B}{2} r, \qquad i_j = \frac{u_j - v_j}{\sqrt{u_j^2 + v_\epsilon^2}}
+```
 
 **추진력**은 흙의 한계(Mohr–Coulomb)에 그중 실제로 쓰는 비율을 곱한 값입니다. 비율은 Janosi–Hanamoto 전단 관계를 접지 길이 $L$로 적분한 것이고, 접지압은 균일하다고 봅니다.
 
-$$F_j = (A c + W_j \tan\varphi)\ \mathrm{sgn}(i_j)\left[1 - \frac{1 - e^{-|i_j| L / K}}{|i_j| L / K}\right]$$
+```math
+F_j = (A c + W_j \tan\varphi)\ \mathrm{sgn}(i_j)\left[1 - \frac{1 - e^{-|i_j| L / K}}{|i_j| L / K}\right]
+```
 
 **선회 저항**은 돌 때 궤도가 옆으로 끌려서 생깁니다. 궤도를 $n$조각으로 나누고 조각 위치 $x_k$마다 더합니다. $\theta$는 경사각입니다.
 
-$$F_y = -\sum_k \mu_t \frac{W\cos\theta}{n} \tanh\frac{v_y + r x_k}{v_{lat}}, \qquad M_r = \sum_k x_k F_{y,k}$$
+```math
+F_y = -\sum_k \mu_t \frac{W\cos\theta}{n} \tanh\frac{v_y + r x_k}{v_{lat}}, \qquad M_r = \sum_k x_k F_{y,k}
+```
 
 **운동 방정식**입니다. 주행 저항은 $R_j = f_r W_j \tanh(v_j / v_{lat})$입니다.
 
-$$
+```math
 \begin{aligned}
 m(\dot v_x - v_y r) &= F_L + F_R - R_L - R_R - m g \sin\theta \cos e_\psi \\
 m(\dot v_y + v_x r) &= F_y + m g \sin\theta \sin e_\psi \\
 I_z \dot r &= \tfrac{B}{2}(F_R - F_L) - \tfrac{B}{2}(R_R - R_L) + M_r
 \end{aligned}
-$$
+```
 
 **도로 좌표**입니다. $\kappa(s)$는 도로의 곡률입니다.
 
-$$\dot s = \frac{v_x \cos e_\psi - v_y \sin e_\psi}{1 - e_y \kappa}, \qquad \dot e_y = v_x \sin e_\psi + v_y \cos e_\psi, \qquad \dot e_\psi = r - \kappa \dot s$$
+```math
+\dot s = \frac{v_x \cos e_\psi - v_y \sin e_\psi}{1 - e_y \kappa}, \qquad \dot e_y = v_x \sin e_\psi + v_y \cos e_\psi, \qquad \dot e_\psi = r - \kappa \dot s
+```
 
 ![추진력과 선회](docs/figures/model.png)
 
@@ -153,7 +163,9 @@ $$\dot s = \frac{v_x \cos e_\psi - v_y \sin e_\psi}{1 - e_y \kappa}, \qquad \dot
 
 한 바퀴 전체를 거리 $s$의 마디 220개로 나눠 한 번에 최적화합니다. 동역학은 제어기와 같습니다.
 
-$$\min \int_0^{S} \frac{ds}{\dot s} + \lambda E + w_{\Delta} \int_0^{S} \left\lVert \frac{du}{ds} \right\rVert^2 ds$$
+```math
+\min \int_0^{S} \frac{ds}{\dot s} + \lambda E + w_{\Delta} \int_0^{S} \left\lVert \frac{du}{ds} \right\rVert^2 ds
+```
 
 $E$는 미끄럼, 주행 저항, 옆 끌림으로 잃는 에너지입니다. 따로 적지 않으면 $\lambda = 0$입니다. 제약은 다음과 같습니다.
 
@@ -172,7 +184,9 @@ $e_y, e_\psi, v_x$는 사다리꼴로 이산화합니다. $v_y$와 $r$은 수십
 
 0.1초마다 앞으로 12걸음(1.2초)을 예측하고 첫 입력만 씁니다. $\Delta$는 계획과의 차이, $\delta u$는 걸음 사이의 입력 변화입니다.
 
-$$\min \sum_{k=1}^{12} 3\,\Delta e_y^2 + 20\,\Delta e_\psi^2 + 2\,\Delta v_x^2 + \sum_{k=0}^{11} 4\,\lVert \delta u_k \rVert^2 + \text{slack penalty}$$
+```math
+\min \sum_{k=1}^{12} 3\,\Delta e_y^2 + 20\,\Delta e_\psi^2 + 2\,\Delta v_x^2 + \sum_{k=0}^{11} 4\,\lVert \delta u_k \rVert^2 + \text{slack penalty}
+```
 
 - 입력과 입력 변화율의 한계는 반드시 지킵니다. 도로 폭은 벌점을 내면 넘을 수 있어서, 크게 벗어난 뒤에도 문제를 풀 수 있습니다.
 - 시간 항이 없습니다. 속도는 계획이 정합니다.
@@ -184,7 +198,9 @@ $$\min \sum_{k=1}^{12} 3\,\Delta e_y^2 + 20\,\Delta e_\psi^2 + 2\,\Delta v_x^2 +
 
 주행 기록에서 0.1초 뒤 속도의 예측 오차가 가장 작아지는 값 6개를 찾습니다. 흙 값 $z = (c, \varphi, K, \mu_t, f_r)$과 오른쪽 궤도의 편차입니다.
 
-$$\min_z \sum_n \rho\!\left(\frac{\hat v_{n+1}(z) - v_{n+1}}{\sigma}\right) + \rho(z - z_0)$$
+```math
+\min_z \sum_n \rho\!\left(\frac{\hat v_{n+1}(z) - v_{n+1}}{\sigma}\right) + \rho(z - z_0)
+```
 
 $\rho$는 튀는 값의 영향을 줄이는 soft-L1 손실이고, $\hat v$와 $v$는 예측하고 측정한 $(v_x, v_y, r)$입니다. 둘째 항은 처음 추측 $z_0$ 쪽으로 약하게 당깁니다.
 
