@@ -1,9 +1,9 @@
 """README 의 그림을 docs/figures 에 그린다.
 
-    python -m vsim.experiments.figures                 네 그림 모두
+    python -m vsim.experiments.figures                 모든 그림
     python -m vsim.experiments.figures --only model tracking
 
-model, tracking 은 그 자리에서 계산하고, plan_control, energy 는 results/ 의 json 을 읽는다.
+model, tracking 은 그 자리에서 계산하고, plan_control, energy, learning 은 results/ 의 json 을 읽는다.
 """
 from __future__ import annotations
 
@@ -27,8 +27,8 @@ plt.rcParams.update({"font.size": 11, "text.color": INK, "axes.labelcolor": INK2
 OUT = os.path.join(ROOT, "docs", "figures")
 
 
-def save(fig, name: str, note: str) -> None:
-    fig.text(0.125, -0.04, note, fontsize=9.5, color=INK2, va="top")
+def save(fig, name: str, note: str, y: float = -0.04) -> None:
+    fig.text(0.125, y, note, fontsize=9.5, color=INK2, va="top")
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, name)
     fig.savefig(path, dpi=160, bbox_inches="tight", facecolor="white")
@@ -167,7 +167,46 @@ def fig_energy() -> None:
     save(fig, "energy.png", "Mean of the successful runs among 3 noise seeds; hollow markers mean at least one run failed. λ in s/MJ.")
 
 
-FIGS = dict(model=fig_model, tracking=fig_tracking, plan_control=fig_plan_control, energy=fig_energy)
+def fig_learning() -> None:
+    rows = load("learning", "learning.json")
+    fig, axs = plt.subplots(2, 2, figsize=(12.8, 8.2), gridspec_kw=dict(wspace=0.2, hspace=0.38))
+    styles = {"plain": (ORANGE, "s", "minimum-time plan, wider margin after a failure"), "bo": (BLUE, "o", "plan chosen by Bayesian optimisation")}
+    for ax, (road, title) in zip(axs.flat, (("tracked_hill6", "6 % course"), ("tracked_hill12", "12 % course"), ("offroad_loop", "Off-road loop, up to 15 %"))):
+        q = [r for r in rows if r["road"] == road]
+        t = [w["lap_time"] for r in q for w in r["laps"] if w["completed"]]
+        lo, hi = min(t), max(t)
+        top = {"plain": hi + 0.16 * (hi - lo), "bo": hi + 0.28 * (hi - lo)}
+        for r in q:
+            col, mk, name = styles[r["method"]]
+            x = [k + 0.08 * (r["seed"] - 0.5) for k in range(len(r["laps"]))]
+            ax.plot(x, [w["lap_time"] if w["completed"] else np.nan for w in r["laps"]], color=col, lw=2, ls="-" if r["seed"] == 0 else ":",
+                    label=f"{name}, seed {r['seed']}")
+            for a, w in zip(x, r["laps"]):
+                if w["completed"]:
+                    ax.scatter(a, w["lap_time"], s=60, marker=mk, edgecolors=col, linewidths=1.8, zorder=3, facecolors=col if w["success"] else "white")
+                else:
+                    ax.plot(a, top[r["method"]], "x", color=col, ms=8, mew=2.2)
+        ax.set(title=title, xlabel="number of learning updates", ylabel="lap time [s]", xticks=range(6), xlim=(-0.3, 5.3),
+               ylim=(lo - 0.12 * (hi - lo), hi + 0.4 * (hi - lo)))
+    ax = axs[1, 1]
+    r = next(r for r in rows if (r["road"], r["method"], r["seed"]) == ("tracked_hill12", "bo", 0))
+    runs = [(k, w["bo"]) for k, w in enumerate(r["laps"]) if "bo" in w]
+    lo = min(o["best"] for _, o in runs)
+    for k, o in runs:
+        y = np.minimum.accumulate(o["y"])
+        ax.step(np.arange(1, len(y) + 1), y, where="post", lw=2, color=plt.cm.Blues(0.35 + 0.13 * k), label=f"after {k}")
+    ax.axvline(runs[0][1]["n_init"] + 0.5, color=INK2, lw=1, ls=":")
+    ax.set(title="Search progress, 12 % course, seed 0", xlabel="virtual laps driven", ylabel="best score so far [s]", ylim=(0.98 * lo, 1.3 * lo))
+    ax.legend(title="learning update", ncol=2, loc="upper right")
+    for q in axs.flat:
+        q.grid(axis="y", color=GRID, lw=0.8)
+    h, lab = axs[0, 0].get_legend_handles_labels()
+    fig.legend(h, lab, loc="upper center", ncol=2, bbox_to_anchor=(0.5, 0.985))
+    save(fig, "learning.png", "One lap per point. Crosses: the vehicle left the road. Hollow markers: completed, but the body crossed the road edge.\n"
+         "Lower right: the first 20 virtual laps are spread evenly (dotted line), the next 50 are chosen by the optimiser. Scores above the axis are cut off.", y=0.03)
+
+
+FIGS = dict(model=fig_model, tracking=fig_tracking, plan_control=fig_plan_control, energy=fig_energy, learning=fig_learning)
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

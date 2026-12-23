@@ -46,7 +46,7 @@ def js(v):
 
 def main():
     roads = "const ROADS = " + js([road(*r) for r in ROADS]) + ";\n" + "".join(
-        f"const {k} = {js((ROOT / f).read_text(encoding='utf-8'))};\n" for k, f in (("DRIVE_PY", "drive_road.py"), ("LEARN_PY", "learn_road.py")))
+        f"const {k} = {js((ROOT / f).read_text(encoding='utf-8'))};\n" for k, f in (("DRIVE_PY", "drive_road.py"), ("LEARN_PY", "learn_road.py"), ("BO_PY", "bo_road.py")))
 
     def inline(m):
         src = roads if m[1] == "roads.js" else (HERE / m[1]).read_text(encoding="utf-8")

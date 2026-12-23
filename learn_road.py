@@ -1,7 +1,8 @@
 """내 도로에서 달리며 배운다: 흙을 잘못 안 채로 한 바퀴 -> 그 자료로 흙과 궤도 마모 추정 -> 고친 모델로 다시 계획하고 주행.
 
-    python learn_road.py maps/my_road              4 바퀴 (학습 전 1, 학습 후 3)
-    python learn_road.py maps/my_road --laps 6     바퀴 수 바꾸기
+    python learn_road.py maps/my_road              6 바퀴 (학습 전 1, 학습 5번)
+    python learn_road.py maps/my_road --laps 4     바퀴 수 바꾸기
+    python learn_road.py maps/my_road --bo         배운 모델로 가상 주행을 70번씩 해 보고 계획을 고른다 (베이지안 최적화, bo_road.py)
     python learn_road.py maps/my_road --gp         추정으로 설명되지 않는 오차를 GP 로도 배운다 (검증을 통과한 항만 쓴다)
 
 첫 바퀴의 모델은 'theory' 흙, 실제 차가 달리는 흙은 'real' 이다. 학습에는 정답(real 의 값)을 쓰지 않고 측정한
@@ -34,7 +35,9 @@ def show_values(p, soil, wear):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("map_dir")
-    ap.add_argument("--laps", type=int, default=4, help="전체 바퀴 수 (첫 바퀴는 학습 전)")
+    ap.add_argument("--laps", type=int, default=6, help="전체 바퀴 수 (첫 바퀴는 학습 전)")
+    ap.add_argument("--bo", nargs="?", type=int, const=70, default=0, metavar="횟수",
+                    help="계획을 베이지안 최적화로 고른다. 횟수 = 학습 한 번마다 해 볼 가상 주행 수 (기본 70, 그중 20번은 고르게 뿌림)")
     ap.add_argument("--gp", action="store_true", help="남은 오차를 GP 로도 배운다")
     ap.add_argument("--vmax", type=float, default=6.0, help="계획 최고 속도 [m/s]")
     ap.add_argument("--eta", type=float, default=0.8, help="계획이 써도 되는 추진력 비율 (0~1)")
@@ -49,7 +52,7 @@ def main(argv=None):
     p, lim = scene.params, TrackedPlanLimits(v_max=a.vmax, eta=a.eta)
     mdl = LearnedModel(SOILS["theory"], None, "theory", 0.0)
     values = [dict(show_values(p, mdl.soil, 0.0), name="학습 전")]
-    laps, data = [], []
+    laps, data, picked, need = [], [], None, 0.2                 # need: BO 가 가상 주행에서 요구하는 가장자리 여유 [m]
     margin_max = max(lim.margin, tr.half_width_min - 0.5 * p.body_width - 0.3)
     for k in range(max(2, a.laps)):
         label = "학습 전" if k == 0 else f"학습 {k}번 후"
@@ -60,9 +63,19 @@ def main(argv=None):
                 print("급커브에 걸린 오르막을 낮추거나 커브를 넓혀 본다.")
                 return 1
             break
+        bo = None
+        if a.bo and k > 0:
+            from bo_road import choose_plan
+            print(f"[{label}] 가상 주행 {a.bo}번으로 계획을 고르는 중 ...", flush=True)
+            n0 = min(20, max(2, a.bo // 2))
+            pl, bo = choose_plan(scene, mdl, pl, lim, picked, n_init=n0, n_trials=a.bo - n0, seed=a.seed + k, need=need)
+            picked = pl
+            print(f"    점수 {bo['first']:.2f} (최소 시간 계획) -> {bo['best']:.2f} ({bo['best_at']}번째 후보), {bo['wall_s']:.0f} 초 걸림")
         r = run_lap(scene, mdl, pl)
         print(f"[{label}] 계획 {pl.lap_time:.1f} s -> {lap_text(r.metrics)}")
         laps.append(record(tr, mdl.name, pl, r, label))
+        if bo:
+            laps[-1]["bo"] = bo
         if k == max(2, a.laps) - 1:
             break
         if len(r.steps) < 20:
@@ -71,8 +84,12 @@ def main(argv=None):
         m = r.metrics
         if k > 0 and (m["status"] != "completed" or m["edge_margin_min"] < 0.0):
             # 흙을 배운 뒤에도 가장자리를 넘었다: 모델에 없는 효과가 남아 있다는 뜻이므로 다음 계획의 여유를 늘린다
-            lim = replace(lim, margin=min(lim.margin + 0.4, margin_max), eta=lim.eta - 0.05)
-            print(f"    가장자리를 넘어서 다음 계획의 여유를 늘린다: 옆 여유 {lim.margin:.1f} m, 추진력 {100 * lim.eta:.0f} %까지")
+            if a.bo:                                              # BO 는 점수가 요구하는 여유만 올린다
+                need = min(need + 0.2, margin_max)
+                print(f"    가장자리를 넘어서 다음 가상 주행에서 요구하는 여유를 {need:.1f} m 로 늘린다")
+            else:
+                lim = replace(lim, margin=min(lim.margin + 0.4, margin_max), eta=lim.eta - 0.05)
+                print(f"    가장자리를 넘어서 다음 계획의 여유를 늘린다: 옆 여유 {lim.margin:.1f} m, 추진력 {100 * lim.eta:.0f} %까지")
         data.append(r.steps.noisy(seed=a.seed + k))
         st = Steps.concat(data)                                  # 지금까지 달린 자료 전부
         before = one_step_rmse(st, p, mdl)
@@ -89,8 +106,14 @@ def main(argv=None):
               f"0.1초 뒤 속도 예측 오차 {before[0]:.3f} -> {after[0]:.3f} m/s{note}")
     truth = dict(show_values(p, SOILS["real"], Hidden().wear_R), name="실제 (정답)")
     print(f"    정답: 최대 추진력 {truth['F_max']:.1f} kN, 마모 {100 * truth['wear']:.1f} % (학습에는 쓰지 않음)")
-    save_and_show(tr, dict(kind="vsim_road_learn", map=tr.name, length=tr.length, laps=laps, values=values + [truth]),
-                  f"learn_{tr.name}", not a.no_open)
+    out = dict(kind="vsim_road_learn", map=tr.name, length=tr.length, laps=laps, values=values + [truth])
+    stem = f"learn_{tr.name}" + ("_bo" if a.bo else "")
+    if a.bo:
+        from bo_road import save_png
+        os.makedirs("runs", exist_ok=True)
+        save_png(out, f"runs/{stem}.png")
+        print(f"수렴 그림: runs/{stem}.png")
+    save_and_show(tr, out, stem, not a.no_open)
     return 0
 
 

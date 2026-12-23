@@ -211,11 +211,46 @@ function logList() {
 function logNote() {
   const l = curLog(), m = l?.metrics, f = (v, d = 1) => Number.isFinite(v) ? v.toFixed(d) : '-'; $('hzkey').hidden = !l?.horizon; $('hzbox').hidden = !l;
   $('lognote').textContent = !l ? '' : (done(l) ? `한 바퀴 ${f(m.lap_time)}초 완주, 계획에서 최대 ${f(m.dev_max)} m 벗어남.` : `도로를 벗어나 ${f(l.log.t.at(-1), 0)}초에 중단. 계획에서 최대 ${f(m.dev_max)} m 벗어남.`) + ' 궤도차량 MPC를 실제로 돌린 기록입니다.' + (l.horizon ? '' : ' 예전 기록이라 예측 구간이 없습니다. drive_road.py를 새것으로 바꿔 다시 실행하면 생깁니다.');
-  const V = extra.values, on = logs.some(x => x.label) && V; $('learn').hidden = !on; if (!on) return; const row = (t, c) => { const r = document.createElement('tr'); for (const x of c) { const e = document.createElement(t); e.textContent = x; r.append(e); } return r; };
+  const V = extra.values, on = logs.some(x => x.label) && V; $('learn').hidden = !on; if (!on) return; converge(logs.filter(x => x.label)); const row = (t, c) => { const r = document.createElement('tr'); for (const x of c) { const e = document.createElement(t); e.textContent = x; r.append(e); } return r; };
   $('laps').replaceChildren(row('th', ['바퀴', '한 바퀴', '계획 이탈', '가장자리 여유']), ...logs.filter(x => x.label).map(x => row('td', [x.label, done(x) ? f(x.metrics.lap_time) + '초' : '이탈', f(x.metrics.dev_max) + ' m', f(x.metrics.edge_margin_min, 2) + ' m'])));
   $('vals').replaceChildren(row('th', ['모델', '최대 추진력', '옆 저항', '궤도 마모']), ...V.map(x => row('td', [x.name, f(x.F_max) + ' kN', f(x.mu_t, 2), f(100 * x.wear) + ' %'])));
 }
 const okLog = j => j?.kind === 'vsim_road_drive' && ['t', 's', 'ey', 'epsi', 'vx'].every(k => Array.isArray(j.log?.[k]) && j.log[k].length > 1 && j.log[k].every(Number.isFinite));
+// ---- 수렴 그림
+const nE = (n, a, x) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (x != null) e.textContent = x; return e; };
+function niceTicks(a, b, n = 4) { const r = (b - a) / n, m = 10 ** Math.floor(Math.log10(r)), q = [1, 2, 5, 10].map(k => k * m).find(k => k >= r), o = []; for (let v = Math.ceil(a / q) * q; v <= b + 1e-9; v += q) o.push(+v.toFixed(6)); return o; }
+function frame(box, title, H, xs, lo, hi, xl) {    // 축과 눈금을 그리고 좌표 함수를 돌려준다
+  const W = Math.max(260, box.clientWidth || 340), g = nE('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': title }), h = document.createElement('h3'), tip = document.createElement('div'); h.textContent = title; tip.className = 'tip'; tip.hidden = true;
+  const X = v => 40 + (v - xs[0]) / Math.max(xs[1] - xs[0], 1e-9) * (W - 54), Y = v => H - 38 - (v - lo) / (hi - lo) * (H - 52);
+  for (const v of niceTicks(lo, hi)) g.append(nE('line', { x1: 40, x2: W - 14, y1: Y(v), y2: Y(v), stroke: 'var(--line)' }), nE('text', { x: 34, y: Y(v) + 4, 'text-anchor': 'end' }, v));
+  g.append(nE('text', { x: W - 14, y: H - 4, 'text-anchor': 'end' }, xl)); box.replaceChildren(h, g, tip);
+  const hover = (pts, txt) => { g.onpointermove = e => { const r = g.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width; let b = pts[0]; for (const p of pts) if (Math.abs(X(p.x) - x) < Math.abs(X(b.x) - x)) b = p; tip.textContent = txt(b); tip.hidden = false; tip.style.left = Math.min(Math.max(0, X(b.x) + 10), Math.max(0, W - tip.offsetWidth - 4)) + 'px'; tip.style.top = h.offsetHeight + 6 + 'px'; }; g.onpointerleave = () => tip.hidden = true; };
+  return { g, X, Y, W, hover };
+}
+let boSel = -1;
+function converge(L) {
+  const lt = L.map((x, i) => ({ x: i, l: x, y: done(x) ? x.metrics.lap_time : null })), ok = lt.filter(p => p.y != null).map(p => p.y); $('cvl').hidden = !ok.length;
+  if (ok.length) {
+    const a = Math.min(...ok), b = Math.max(...ok), pad = Math.max(1, (b - a) * .18), f = frame($('cvl'), '학습할수록 한 바퀴 시간 [초]', 170, [-.3, L.length - .7], a - pad, b + pad, '학습 횟수');
+    let d = '', pen = false; for (const p of lt) { if (p.y == null) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${f.X(p.x)} ${f.Y(p.y)}`; pen = true; } f.g.append(nE('path', { d, fill: 'none', stroke: 'var(--clay)', 'stroke-width': 2 }));
+    for (const p of lt) { f.g.append(nE('text', { x: f.X(p.x), y: 150, 'text-anchor': 'middle' }, p.x ? p.x : '전')); if (p.y == null) f.g.append(nE('text', { x: f.X(p.x), y: 26, 'text-anchor': 'middle', style: 'fill:var(--hot);font-weight:600' }, '✕ 이탈')); else f.g.append(nE('circle', { cx: f.X(p.x), cy: f.Y(p.y), r: 4.5, fill: 'var(--clay)', stroke: 'var(--bg)', 'stroke-width': 2 }), nE('text', { x: f.X(p.x), y: f.Y(p.y) - 9, 'text-anchor': 'middle', style: 'fill:var(--ink)' }, p.y.toFixed(1))); }
+    f.hover(lt, p => `${p.l.label}\n${p.y == null ? '도로 이탈' : p.y.toFixed(2) + '초'}\n계획 이탈 최대 ${p.l.metrics.dev_max.toFixed(2)} m`);
+  }
+  const B = L.map((x, i) => ({ i, x, b: x.bo })).filter(q => q.b?.y?.length); $('bobox').hidden = !B.length; if (!B.length) return;
+  if (!B.some(q => q.i === boSel)) boSel = B.at(-1).i;
+  $('bok').replaceChildren(...B.map(q => { const e = document.createElement('button'); e.textContent = `학습 ${q.i}`; e.setAttribute('aria-pressed', q.i === boSel); e.onclick = () => { boSel = q.i; converge(L); }; return e; }));
+  const best = y => { let m = 1 / 0; return y.map(v => m = Math.min(m, v)); }, q = B.find(q => q.i === boSel), y = q.b.y, bh = best(y), n0 = q.b.n_init, real = done(q.x) ? q.x.metrics.lap_time : null;
+  const lo = Math.min(...B.map(q => q.b.best), ...(real ? [real] : [])), hi = Math.min(Math.max(...y), lo * 1.3), pd = (hi - lo) * .06, f = frame($('cvb'), `학습 ${q.i}번 후: 가상 주행 점수 [초], 낮을수록 좋음`, 230, [1, y.length], lo - pd, hi + pd, '가상 주행 번호'), cl = v => Math.min(v, hi);
+  f.g.append(nE('rect', { x: f.X(1), y: 14, width: f.X(n0 + .5) - f.X(1), height: 178, fill: 'var(--soft)' })); f.g.insertBefore(f.g.lastChild, f.g.firstChild);
+  f.g.append(nE('text', { x: f.X(1) + 4, y: 206, }, '1'), nE('text', { x: f.X(n0), y: 206, 'text-anchor': 'middle' }, n0), nE('text', { x: f.X(y.length), y: 206, 'text-anchor': 'end' }, y.length));
+  y.forEach((v, i) => f.g.append(v > hi ? nE('path', { d: `M${f.X(i + 1)} ${f.Y(hi) - 5}l4 7h-8z`, fill: 'none', stroke: 'var(--mut)' }) : nE('circle', { cx: f.X(i + 1), cy: f.Y(v), r: 3.2, fill: 'var(--mut)', 'fill-opacity': .65 })));
+  f.g.append(nE('path', { d: bh.map((v, i) => i ? `H${f.X(i + 1)}V${f.Y(cl(v))}` : `M${f.X(1)} ${f.Y(cl(v))}`).join(''), fill: 'none', stroke: 'var(--clay)', 'stroke-width': 2.5 }));
+  if (real) f.g.append(nE('line', { x1: f.X(1), x2: f.X(y.length), y1: f.Y(real), y2: f.Y(real), stroke: 'var(--water)', 'stroke-width': 2, 'stroke-dasharray': '6 4' }));
+  f.hover(y.map((v, i) => ({ x: i + 1, v, i })), p => `${p.x}번째 ${p.i < n0 ? '(고르게 뿌림)' : '(최적화)'}\n점수 ${p.v.toFixed(2)}${q.b.done?.[p.i] === false ? ', 도로 이탈' : ''}\n지금까지 최고 ${bh[p.i].toFixed(2)}`);
+  const k = document.createElement('div'); k.className = 'keys'; for (const [c, w] of [['width:18px;height:3px;background:var(--clay)', '지금까지 가장 좋은 점수'], ['width:8px;height:8px;border-radius:50%;background:var(--mut)', '후보 하나 (세모는 그림 위쪽 밖)'], ['width:18px;height:0;border-top:2px dashed var(--water)', '고른 계획의 실제 한 바퀴'], ['width:14px;height:10px;background:var(--soft);outline:1px solid var(--line)', '처음 고르게 뿌린 구간']]) { const s = document.createElement('span'), i = document.createElement('i'); i.style.cssText = c; s.append(i, w); k.append(s); } $('cvb').append(k);
+  const tail = Math.ceil(y.length * .25), late = bh[y.length - 1 - tail] - bh.at(-1);
+  $('bonote').textContent = `최소 시간 계획의 점수 ${q.b.first.toFixed(1)}에서 ${q.b.best.toFixed(1)}로, 가장 좋은 후보는 ${q.b.best_at}번째에 나왔습니다. 마지막 ${tail}번에서 ${late.toFixed(2)}초 더 줄어 ${late < .005 * q.b.best ? '거의 멈췄습니다' : '아직 줄어드는 중입니다. 횟수를 늘리면 더 좋아질 수 있습니다'}. 점수는 바퀴 시간에 가장자리와 이탈 벌점을 더한 값입니다.`;
+}
 function takeRun(j) {                // 주행 json 하나 또는 학습 json 을 재생한다
   const L = j.kind === 'vsim_road_learn' ? j.laps : [j]; if (!L?.length || !L.every(okLog)) return false;
   extra.logs = L; extra.values = j.values || null; logList(); const i = logs.indexOf(L.at(-1)); if (i < 0) { say(`이 주행은 길이 ${(+j.length).toFixed(0)} m인 다른 도로의 기록입니다. 그 도로를 먼저 불러와 주세요.`); return true; }
@@ -271,7 +306,7 @@ for (const i of [0, 1, 2, 3]) $('c' + i).onclick = () => setCam(i);
 function setPlay(v) { playing = v; $('play').textContent = v ? '멈추기' : '달리기'; if (v && curLog() && t >= Math.max(curLog().log.t.at(-1), ghostLog()?.log.t.at(-1) || 0)) t = 0; }
 $('play').onclick = () => setPlay(!playing);
 
-const saveBlob = async (blob, name) => { if (window.claude?.use) { say('저장 창을 여는 중입니다.'); const d = await Promise.race([claude.use('downloads'), new Promise(r => setTimeout(r, 8000, null))]).catch(() => null); if (!d) return say('이 창에서는 파일 저장이 막혀 있습니다. 대화에 첨부한 비포장도로_만들기.html을 받아 더블클릭하면 저장됩니다.'); try { await d.save({ filename: name, data: blob }); say(`${name}을 저장했습니다. 다운로드 폴더에서 저장소 폴더로 옮겨 압축을 풀어 주세요.`); } catch (e) { say('저장되지 않았습니다. 확인 창에서 저장을 눌러야 파일이 받아집니다.'); } } else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); say(`${name}을 저장했습니다. 다운로드 폴더에서 코스 폴더로 옮겨 압축을 풀어 주세요.`); } };
+const saveBlob = async (blob, name) => { if (window.claude?.use) { say('저장 창을 여는 중입니다.'); const d = await Promise.race([claude.use('downloads'), new Promise(r => setTimeout(r, 8000, null))]).catch(() => null); if (!d) return say('이 창에서는 파일 저장이 막혀 있습니다. 대화에 첨부한 비포장도로_만들기.html을 받아 더블클릭하면 저장됩니다.'); try { await d.save({ filename: name, data: blob }); say(`${name}을 저장했습니다. 다운로드 폴더에서 저장소 폴더로 옮겨 압축을 풀어 주세요.`); } catch (e) { say('저장되지 않았습니다. 확인 창에서 저장을 눌러야 파일이 받아집니다.'); } } else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); say(`${name}을 저장했습니다. 다운로드 폴더에서 저장소 폴더로 옮겨 압축을 풀어 주세요.`); } };
 $('soft').onclick = () => { if (!G) return; try { swap(!soft); say(soft ? '간단 3D로 바꿨습니다. 화질은 낮지만 어디서나 보입니다.' : '원래 3D로 돌아왔습니다.'); } catch (e) { swap(true); say('이 창에서는 간단 3D만 쓸 수 있습니다.'); } };
 $('save').onclick = $('save2').onclick = () => { const nm = safe(); $('name').value = nm; fields(); const bad = checks(R, +$('v').value).slice(1).some(c => !c[0]); saveBlob(zip(mapFiles(R, nm, { kind: 'road_edit', pts: doc.pts || toPoints(R, 40) })), nm + '.zip').then(() => bad && !/막혀|않았/.test($('msg').textContent) && say($('msg').textContent + ' 다만 위의 주의 항목 때문에 시뮬레이터가 실패할 수 있습니다.')); };
 $('file').onchange = async e => {

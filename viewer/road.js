@@ -82,7 +82,7 @@ function mapFiles(R, name, edit) {
   return { [d + 'Traj/centerline.txt']: R.x.map((x, i) => f(x) + ',' + f(R.y[i]) + ',0.0').join('\n') + '\n', [d + 'Traj/innerwall.txt']: wall(-1), [d + 'Traj/outerwall.txt']: wall(1),
     [d + 'Traj/road3d.txt']: '# s,z,bank,grade\n' + R.x.map((_, i) => [f(i * R.ds), f(R.z[i]), f(R.bank[i]), f(Math.atan(R.grade[i]))].join(',')).join('\n') + '\n',
     [d + 'meta.yaml']: `description: "hand-made road from the 3D road maker. ASSUMED shape, not a measured road."\nwidth: null\nunits: "m, rad"\nsmooth: 0.0\ngenerator:\n  kind: road_maker\nroad3d:\n  assumed: true\n  grade_max_pct: ${g.toFixed(2)}\n  bank_max_deg: ${b.toFixed(2)}\nlength: ${R.L.toFixed(4)}\n`,
-    [d + 'road_edit.json']: JSON.stringify(edit), 'drive_road.py': DRIVE_PY, 'learn_road.py': LEARN_PY };
+    [d + 'road_edit.json']: JSON.stringify(edit), 'drive_road.py': DRIVE_PY, 'learn_road.py': LEARN_PY, 'bo_road.py': BO_PY };
 }
 function zip(files) {           // 압축 없는 zip
   const tab = Array.from({ length: 256 }, (_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? 0xEDB88320 ^ (i >>> 1) : i >>> 1; return i >>> 0; }), enc = new TextEncoder(), out = [], dir = []; let off = 0, cnt = 0, dl = 0;

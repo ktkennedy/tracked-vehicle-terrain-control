@@ -95,3 +95,27 @@ def test_closed_loop_lap(lap):
     scene, mdl, _, plan = lap
     m = drive(scene, to_reference(scene, plan), make_controller(scene, mdl)).metrics
     assert m["status"] == "completed" and m["edge_margin_min"] > 0 and m["fallbacks"] == 0
+
+
+def test_wavelet_basis():
+    from vsim.plan.bo_traj import TrajBasis, dwt_periodic, idwt_periodic
+    y = np.random.default_rng(0).standard_normal(320)
+    assert np.allclose(idwt_periodic(dwt_periodic(y, 6)), y)
+    b = TrajBasis(220.0)
+    c = np.array([1.0, -0.5, 0.2, 0.0, 0.7])
+    assert np.allclose(b.phi.sum(axis=1), 1.0) and np.allclose(b.coeffs(b.phi @ c), c)
+
+
+def test_bayesian_optimisation_finds_minimum():
+    from vsim.plan.bo_traj import minimize_lcb
+    o = minimize_lcb(lambda x: float(np.sum((x - 0.3) ** 2)), -np.ones(3), np.ones(3), np.zeros(3), n_init=8, n_trials=17)
+    assert len(o.Y) == 25 and o.Y[0] == pytest.approx(0.27) and o.y < 0.01
+
+
+def test_fast_mpc_matches_ipopt(lap):
+    """가상 주행의 QP 제어기가 원래 MPC 와 거의 같은 한 바퀴를 만든다."""
+    from bo_road import FastMPC
+    scene, mdl, _, plan = lap
+    a, b = (drive(scene, to_reference(scene, plan), c).metrics for c in (make_controller(scene, mdl), FastMPC(scene, mdl)))
+    assert b["status"] == "completed" and b["fallbacks"] == 0
+    assert b["lap_time"] == pytest.approx(a["lap_time"], abs=0.3) and b["dev_max"] == pytest.approx(a["dev_max"], abs=0.1)
