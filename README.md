@@ -252,7 +252,7 @@ e_y(s) = e_y^{base}(s) + \sum_{k=1}^{5} \theta_k \phi_k(s), \qquad v(s) = v^{bas
 J(\theta) = T + 0.05\, N_{m < m_0} + 5 \max(m_0 - m_{min}, 0) + \max(d_{max} - 0.5, 0)
 ```
 
-   $N_{m<m_0}$ counts the time steps with less margin than $m_0 = 0.2$ m. After a real lap that crosses the edge, $m_0$ grows by 0.2 m. A lap that is not finished gets a large score.
+   $N_{m \lt m_0}$ counts the time steps with less margin than $m_0 = 0.2$ m. After a real lap that crosses the edge, $m_0$ grows by 0.2 m. A lap that is not finished gets a large score.
 
 3. **Choose the next candidate.** A Gaussian process predicts the score, and the next candidate minimises $\mu(\theta) - \sqrt{\beta}\,\sigma(\theta)$. $\beta$ falls from 5 to 0.1. The first 20 candidates are spread evenly and 50 more are chosen this way, 70 in total. The minimum-time plan and the previous best plan are always tried first.
 
