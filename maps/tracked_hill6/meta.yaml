@@ -1,0 +1,11 @@
+description: tracked_course with a 6 % climb on the first U-turn and descent on the
+  second. Assumed values.
+width: 9.0
+units: m, rad
+generator:
+  kind: tracked_course
+  R_turn: 16.0
+  R_chicane: 18.0
+  L_chicane: 8.0
+  L_clothoid: 5.0
+  width: 9.0

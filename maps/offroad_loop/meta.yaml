@@ -1,0 +1,19 @@
+description: 'synthetic off-road loop: width 6..10 m, grade
+  up to 15 %, bank up to 8 deg. ALL ASSUMED values, not a measured course.'
+smooth: 0.0
+width: null
+units: m, rad
+generator:
+  kind: offroad_loop
+  R0: 60.0
+  a2: 0.12
+  a3: 0.07
+  width_min: 6.0
+  width_max: 10.0
+road3d:
+  z: 3.07 sin(2 pi 3 s / L + 0.4) m (max grade 15 %)
+  bank: '8 deg sin(2 pi 4 s / L + 0.3) (not tied to the turns: both favourable and
+    off-camber)'
+  grade: atan(dz/ds)
+  assumed: true
+length: 386.3822273105859

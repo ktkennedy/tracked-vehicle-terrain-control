@@ -1,0 +1,8 @@
+numpy
+scipy
+casadi
+scikit-learn
+threadpoolctl
+matplotlib
+pyyaml
+pytest
