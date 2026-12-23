@@ -170,7 +170,7 @@ def fig_energy() -> None:
 def fig_learning() -> None:
     rows = load("learning", "learning.json")
     fig, axs = plt.subplots(2, 2, figsize=(12.8, 8.2), gridspec_kw=dict(wspace=0.2, hspace=0.38))
-    styles = {"plain": (ORANGE, "s", "minimum-time plan, wider margin after a failure"), "bo": (BLUE, "o", "plan chosen by Bayesian optimisation")}
+    styles = {"plain": (ORANGE, "s", "minimum-time plan, thrust budget searched lap by lap"), "bo": (BLUE, "o", "plan chosen by Bayesian optimisation")}
     for ax, (road, title) in zip(axs.flat, (("tracked_hill6", "6 % course"), ("tracked_hill12", "12 % course"), ("offroad_loop", "Off-road loop, up to 15 %"))):
         q = [r for r in rows if r["road"] == road]
         t = [w["lap_time"] for r in q for w in r["laps"] if w["completed"]]
@@ -186,6 +186,9 @@ def fig_learning() -> None:
                     ax.scatter(a, w["lap_time"], s=60, marker=mk, edgecolors=col, linewidths=1.8, zorder=3, facecolors=col if w["success"] else "white")
                 else:
                     ax.plot(a, top[r["method"]], "x", color=col, ms=8, mew=2.2)
+            k = r.get("best")                                        # learn_road.py 가 최종 계획으로 남긴 바퀴
+            if k is not None:
+                ax.scatter(x[k], r["laps"][k]["lap_time"], s=230, marker="o", facecolors="none", edgecolors=INK, linewidths=1.3, zorder=4)
         ax.set(title=title, xlabel="number of learning updates", ylabel="lap time [s]", xticks=range(6), xlim=(-0.3, 5.3),
                ylim=(lo - 0.12 * (hi - lo), hi + 0.4 * (hi - lo)))
     ax = axs[1, 1]
@@ -202,7 +205,10 @@ def fig_learning() -> None:
         q.grid(axis="y", color=GRID, lw=0.8)
     h, lab = axs[0, 0].get_legend_handles_labels()
     fig.legend(h, lab, loc="upper center", ncol=2, bbox_to_anchor=(0.5, 0.985))
-    save(fig, "learning.png", "One lap per point. Crosses: the vehicle left the road. Hollow markers: completed, but the body crossed the road edge.\n"
+    laps = [w for r in rows for w in r["laps"]]
+    marks = ("" if all(w["completed"] for w in laps) else " Crosses: the vehicle left the road.") + \
+            ("" if all(w["success"] or not w["completed"] for w in laps) else " Hollow markers: completed, but the body crossed the road edge.")
+    save(fig, "learning.png", "One lap per point. Ringed: the fastest lap that stayed on the road, which is kept as the final plan." + marks + "\n"
          "Lower right: the first 20 virtual laps are spread evenly (dotted line), the next 50 are chosen by the optimiser. Scores above the axis are cut off.", y=0.03)
 
 

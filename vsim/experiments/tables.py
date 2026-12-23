@@ -37,16 +37,19 @@ def sec(v: float, ko: bool) -> str:
     return f"{v:.1f}초" if ko else f"{v:.1f} s"
 
 
-def table_grade(ko: bool) -> str:
-    """경사 x (계획, 제어) 조합: 성공 수 / 주행 수, 그 주행들의 최대 이탈."""
-    rows = load("plan_control", "grade.json")
+def table_grade(ko: bool, name: str = "grade.json", lap: bool = False) -> str:
+    """경사 x (계획, 제어) 조합: 성공 수 / 주행 수, (lap 이면 한 바퀴 시간의 평균,) 그 주행들의 최대 이탈.
+    grade.json 은 도로 한계가 작동하지 않는 제어기, grade_edge.json 은 그 자리의 도로 폭을 아는 제어기 (--edge)."""
+    rows = load("plan_control", name)
     cases = (("nominal", "nominal"), ("nominal", "learned"), ("learned", "nominal"), ("learned", "learned"))
     out = []
     for g in sorted({r["grade"] for r in rows}):
         cells = []
         for a, b in cases:
             rs = [r for r in rows if r["grade"] == g and (r["plan"], r["control"]) == (a, b)]
-            c = f"{sum(r['success'] for r in rs)}/{len(rs)}, {max(r['dev_max'] for r in rs):.2f} m"
+            t = [r["lap_time"] for r in rs if r["status"] == "completed"]
+            mid = f"{sec(float(np.mean(t)), ko)}, " if lap and len(t) == len(rs) else ("- , " if lap else "")
+            c = f"{sum(r['success'] for r in rs)}/{len(rs)}, {mid}{max(r['dev_max'] for r in rs):.2f} m"
             cells.append(f"**{c}**" if (a, b) == cases[-1] else c)
         out.append([f"{100 * g:.0f} %"] + cells)
     head = ["경사", "넣지 않음", "제어기만", "계획만", "계획과 제어기"] if ko else \
@@ -55,7 +58,8 @@ def table_grade(ko: bool) -> str:
 
 
 def table_learning(ko: bool) -> str:
-    """도로 x 난수: 학습 전, 마지막 학습 뒤의 한 바퀴 (최소 시간 계획 / BO)."""
+    """도로 x 난수: 학습 전, 마지막 학습 뒤의 한 바퀴, 남긴 바퀴 (최소 시간 계획 / BO).
+    남긴 바퀴 = 도로 안에서 완주한 바퀴 가운데 가장 빠른 것 (learn_road.py 가 최종 계획으로 남긴다). 괄호는 그 바퀴가 학습 몇 번 뒤였는지."""
     rows = load("learning", "learning.json")
     n = len(rows[0]["laps"]) - 1
 
@@ -64,17 +68,24 @@ def table_learning(ko: bool) -> str:
             return "도로 이탈" if ko else "left the road"
         return sec(q["lap_time"], ko) + ("" if q["success"] else (" (가장자리 넘음)" if ko else " (crossed the edge)"))
 
+    def kept(r, bold: bool) -> str:
+        k = r.get("best")
+        if k is None:
+            return "없음" if ko else "none"
+        t = sec(r["laps"][k]["lap_time"], ko)
+        return (f"**{t}**" if bold else t) + f" ({k})"
+
     out = []
     for road, names in ROADS.items():
         for i, seed in enumerate(sorted({r["seed"] for r in rows if r["road"] == road})):
-            lap = {m: next(r for r in rows if (r["road"], r["method"], r["seed"]) == (road, m, seed))["laps"] for m in ("plain", "bo")}
-            end = [lap["plain"][-1], lap["bo"][-1]]
-            best = min([q["lap_time"] for q in end if q["success"]], default=None)       # 성공한 쪽 가운데 빠른 것을 굵게
-            out.append([names[ko] if i == 0 else "", str(seed), cell(lap["plain"][0])] +
-                       [f"**{cell(q)}**" if q["success"] and q["lap_time"] == best else cell(q) for q in end])
-    head = ["도로", "난수", "학습 전", f"최소 시간, {n}번 후", f"BO, {n}번 후"] if ko else \
-        ["Road", "Seed", "Before learning", f"Minimum time, after {n}", f"BO, after {n}"]
-    return md(head, ["---", ":---:", "---:", "---:", "---:"], out)
+            run = {m: next(r for r in rows if (r["road"], r["method"], r["seed"]) == (road, m, seed)) for m in ("plain", "bo")}
+            t = {m: r["laps"][r["best"]]["lap_time"] for m, r in run.items() if r.get("best") is not None}
+            fast = min(t.values(), default=None)                                         # 남긴 바퀴가 빠른 쪽을 굵게
+            out.append([names[ko] if i == 0 else "", str(seed), cell(run["plain"]["laps"][0])] +
+                       [c for m in ("plain", "bo") for c in (cell(run[m]["laps"][-1]), kept(run[m], t.get(m) == fast))])
+    head = ["도로", "난수", "학습 전", f"최소 시간, {n}번 후", "최소 시간, 남긴 바퀴", f"BO, {n}번 후", "BO, 남긴 바퀴"] if ko else \
+        ["Road", "Seed", "Before learning", f"Minimum time, after {n}", "Minimum time, kept", f"BO, after {n}", "BO, kept"]
+    return md(head, ["---", ":---:", "---:", "---:", "---:", "---:", "---:"], out)
 
 
 def table_gp(ko: bool) -> str:
@@ -111,7 +122,8 @@ def table_ident(ko: bool) -> str:
     return md(head, ["---", "---:", "---:", "---:"], out)
 
 
-TABLES = dict(grade=table_grade, learning=table_learning, gp=table_gp, ident=table_ident)
+TABLES = dict(grade=table_grade, grade_edge=lambda ko: table_grade(ko, "grade_edge.json", lap=True), learning=table_learning,
+              gp=table_gp, ident=table_ident)
 
 
 def rewrite(text: str, ko: bool) -> str:
@@ -126,21 +138,47 @@ def rewrite(text: str, ko: bool) -> str:
 def prose_numbers() -> None:
     """README 의 문장에 쓰인 수치를 results/ 에서 다시 계산해 보여 준다."""
     mean = lambda v: float(np.mean(list(v)))  # noqa: E731
-    g, sp, en, le = (load(*p) for p in (("plan_control", "grade.json"), ("plan_control", "speed.json"), ("energy", "energy.json"),
-                                        ("learning", "learning.json")))
+    g, le = load("plan_control", "grade.json"), load("learning", "learning.json")
+    both = (("", "계획만 따라가는 제어기"), ("_edge", "도로 폭을 아는 제어기 (--edge)"))
+    how = lambda r: "성공" if r["success"] else ("실패: 도로 이탈" if r["status"] != "completed" else  # noqa: E731
+                                                f"실패: 완주 {r['lap_time']:.1f} s, 가장자리 {r['edge_margin_min']:+.2f} m")
     pick = lambda grade, a, b: [r for r in g if abs(r["grade"] - grade) < 1e-9 and (r["plan"], r["control"]) == (a, b)]  # noqa: E731
     print("\n문장에 쓰인 수치 (README 의 Results 절과 맞춰 본다)")
     print(f"  경사 6 %, 한 바퀴 평균: 제어기만 {mean(r['lap_time'] for r in pick(0.06, 'nominal', 'learned')):.1f} s, "
           f"둘 다 {mean(r['lap_time'] for r in pick(0.06, 'learned', 'learned')):.1f} s")
-    slow = [r for r in sp if r.get("v_max") == 3.0]
-    print("  경사 9 %, 최고 속도 3 m/s 로 낮춘 이론 계획의 최대 이탈: " + ", ".join(f"{r['control']} 제어 {r['dev_max']:.2f} m" for r in slow))
-    eta = sorted((r["eta"], r["success"]) for r in sp if r.get("eta") is not None)
-    print("  경사 9 %, 둘 다 고침, 추진력 예산별: " + ", ".join(f"{100 * e:.0f} % {'성공' if ok else '실패'}" for e, ok in eta))
-    for grade in sorted({r["grade"] for r in en}):
-        at = lambda lam, key: [r[key] for r in en if r["grade"] == grade and r["lam"] == lam and r["success"]]  # noqa: E731
-        fail = [lam for lam in sorted({r["lam"] for r in en}) if any(not r["success"] for r in en if r["grade"] == grade and r["lam"] == lam)]
-        print(f"  에너지, 경사 {100 * grade:.0f} %: lambda 3 은 0 에 비해 한 바퀴 {mean(at(3.0, 'lap_time')) - mean(at(0.0, 'lap_time')):+.2f} s, "
-              f"손실 {100 * (mean(at(3.0, 'loss')) / mean(at(0.0, 'loss')) - 1):+.1f} %, 실패가 나온 lambda: {fail or '없음'}")
+    ge = load("plan_control", "grade_edge.json")
+    for (a, b), nm in zip((("nominal", "nominal"), ("nominal", "learned"), ("learned", "nominal"), ("learned", "learned")),
+                          ("넣지 않음", "제어기만", "계획만", "둘 다")):
+        rs = [r for r in ge if abs(r["grade"] - 0.12) < 1e-9 and (r["plan"], r["control"]) == (a, b)]
+        print(f"  경사 12 %, 도로 폭을 아는 제어기 (--edge), {nm}: 한 바퀴 " + ", ".join(f"{r['lap_time']:.1f}" for r in rs) +
+              f" s, 최대 이탈 {max(r['dev_max'] for r in rs):.2f} m, 가장자리 여유 최소 {min(r['edge_margin_min'] for r in rs):.2f} m")
+    same = [abs(o["lap_time"] - r["lap_time"]) < 0.005 and abs(o["dev_max"] - r["dev_max"]) < 0.005
+            for o, r in zip(g, ge) if o["status"] == "completed" and o["edge_margin_min"] > 0.15]
+    print(f"  두 제어기의 결과가 같은 주행 (이전 제어기에서 가장자리 여유 0.15 m 초과로 완주한 것): {sum(same)}/{len(same)}")
+    for tag, ctrl in both:
+        print(f"  [{ctrl}]")
+        sp, gp, en = (load(*p) for p in (("plan_control", f"speed{tag}.json"), ("plan_control", f"gp{tag}.json"), ("energy", f"energy{tag}.json")))
+        slow = [r for r in sp if r.get("v_max") == 3.0]
+        print("    경사 9 %, 최고 속도 3 m/s 로 낮춘 이론 계획의 최대 이탈: " + ", ".join(f"{r['control']} 제어 {r['dev_max']:.2f} m" for r in slow))
+        eta = sorted((r["eta"], how(r)) for r in sp if r.get("eta") is not None)
+        print("    경사 9 %, 둘 다 고침, 추진력 예산별: " + ", ".join(f"{100 * e:.0f} % {h}" for e, h in eta))
+        gg = [r for r in gp if (r["plan"], r["control"]) == ("ident+gp", "ident+gp")]
+        print(f"    GP 를 계획과 제어기 둘 다에: {sum(r['success'] for r in gg)}/{len(gg)} ({', '.join(how(r) for r in gg)}), "
+              f"최대 이탈 {max(r['dev_max'] for r in gg):.2f} m")
+        for grade in sorted({r["grade"] for r in en}):
+            at = lambda lam, key: [r[key] for r in en if r["grade"] == grade and r["lam"] == lam and r["success"]]  # noqa: E731
+            fail = [lam for lam in sorted({r["lam"] for r in en}) if any(not r["success"] for r in en if r["grade"] == grade and r["lam"] == lam)]
+            print(f"    에너지, 경사 {100 * grade:.0f} %: lambda 3 은 0 에 비해 한 바퀴 {mean(at(3.0, 'lap_time')) - mean(at(0.0, 'lap_time')):+.2f} s, "
+                  f"손실 {100 * (mean(at(3.0, 'loss')) / mean(at(0.0, 'loss')) - 1):+.1f} %, 실패가 나온 lambda: {fail or '없음'}")
+    drove = [r for p in (("plan_control", "grade_edge.json"), ("plan_control", "speed_edge.json"), ("plan_control", "gp_edge.json"),
+                         ("energy", "energy_edge.json")) for r in load(*p) if "edge_margin_min" in r]
+    over = [r for r in drove if r["edge_margin_min"] < 0.0]
+    print(f"  도로 폭을 아는 제어기 (--edge) 로 달린 {len(drove)}번 (학습 반복은 빼고) 가운데 차체가 가장자리를 넘은 것 {len(over)}번: "
+          f"도로 이탈 {sum(r['status'] != 'completed' for r in over)}번, 완주한 주행에서 가장 많이 넘은 것 "
+          f"{max((-r['edge_margin_min'] for r in over if r['status'] == 'completed'), default=0.0):.2f} m")
+    every = [q for r in le for q in r["laps"]]
+    print(f"  학습 반복: {len(every)}바퀴 가운데 도로 안에서 완주한 것 {sum(q['success'] for q in every)}바퀴, "
+          f"완주한 바퀴의 가장자리 여유 최소 {min(q['edge_margin_min'] for q in every if q['completed']):.3f} m")
     for r in le:
         laps = r["laps"]
         txt = ", ".join(("이탈" if not q["completed"] else f"{q['lap_time']:.1f}" + ("" if q["success"] else "*")) for q in laps)
@@ -149,8 +187,10 @@ def prose_numbers() -> None:
             at = [q["bo"]["best_at"] for q in laps if "bo" in q]
             extra = f" | 가장 좋은 후보가 나온 번째 {at}, 최대 이탈 {max(q['dev_max'] for q in laps[1:]):.1f} m, " \
                     f"가장자리 여유 최소 {min(q['edge_margin_min'] for q in laps[1:] if q['completed']):.2f} m"
-        print(f"  학습 {r['road']:15s} {r['method']:5s} 난수 {r['seed']}: {txt}{extra}")
-    print("  (* 완주했지만 가장자리를 넘음. 학습 줄은 학습 전, 1번 후, 2번 후, ... 의 한 바퀴 시간 [s])")
+        k = r.get("best")
+        keep = "남긴 바퀴 없음" if k is None else f"남긴 바퀴 {k}번 후 {laps[k]['lap_time']:.1f}"
+        print(f"  학습 {r['road']:15s} {r['method']:5s} 난수 {r['seed']}: {txt} | {keep}{extra}")
+    print("  (* 완주했지만 가장자리를 넘음. 학습 줄은 학습 전, 1번 후, 2번 후, ... 의 한 바퀴 시간 [s]. 남긴 바퀴 = 도로 안에서 가장 빨랐던 바퀴)")
 
 
 def main(argv=None) -> int:

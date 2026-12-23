@@ -1,0 +1,254 @@
+[
+ {
+  "plan": "ident",
+  "control": "ident",
+  "seed": 0,
+  "keep": [
+   false,
+   false,
+   true
+  ],
+  "grade": 0.06,
+  "plan_time": 37.468291156083495,
+  "status": "completed",
+  "lap_time": 36.92331396347848,
+  "dev_rms": 0.11326105633225021,
+  "dev_max": 0.35666538874127485,
+  "edge_margin_min": 0.27029633679105025,
+  "v_err_rms": 0.11421721060205152,
+  "solve_ms_mean": 14.55601437030079,
+  "fallbacks": 0.0,
+  "success": true
+ },
+ {
+  "plan": "ident",
+  "control": "ident+gp",
+  "seed": 0,
+  "keep": [
+   false,
+   false,
+   true
+  ],
+  "grade": 0.06,
+  "plan_time": 37.468291156083495,
+  "status": "completed",
+  "lap_time": 36.71629243302295,
+  "dev_rms": 0.12330076718997095,
+  "dev_max": 0.31243483100736696,
+  "edge_margin_min": 0.25418863681912995,
+  "v_err_rms": 0.14616383050481827,
+  "solve_ms_mean": 18.076355029887488,
+  "fallbacks": 0.0,
+  "success": true
+ },
+ {
+  "plan": "ident+gp",
+  "control": "ident",
+  "seed": 0,
+  "keep": [
+   false,
+   false,
+   true
+  ],
+  "grade": 0.06,
+  "plan_time": 45.133254442123125,
+  "status": "completed",
+  "lap_time": 44.05541216726633,
+  "dev_rms": 0.10987069833985567,
+  "dev_max": 0.3552359857684667,
+  "edge_margin_min": 0.2526771428614718,
+  "v_err_rms": 0.07763143109147938,
+  "solve_ms_mean": 16.144433929705485,
+  "fallbacks": 0.0,
+  "success": true
+ },
+ {
+  "plan": "ident+gp",
+  "control": "ident+gp",
+  "seed": 0,
+  "keep": [
+   false,
+   false,
+   true
+  ],
+  "grade": 0.06,
+  "plan_time": 45.133254442123125,
+  "status": "completed",
+  "lap_time": 48.53994495601387,
+  "dev_rms": 0.6740967529443591,
+  "dev_max": 2.737357274904646,
+  "edge_margin_min": -0.03716947145930716,
+  "v_err_rms": 1.3130248372231799,
+  "solve_ms_mean": 29.60955953498634,
+  "fallbacks": 0.0,
+  "success": false
+ },
+ {
+  "plan": "ident",
+  "control": "ident",
+  "seed": 1,
+  "keep": [
+   true,
+   false,
+   false
+  ],
+  "grade": 0.06,
+  "plan_time": 37.47670429673199,
+  "status": "completed",
+  "lap_time": 36.98023761595354,
+  "dev_rms": 0.11700209376717073,
+  "dev_max": 0.3555087924179037,
+  "edge_margin_min": 0.26784730400223555,
+  "v_err_rms": 0.1065234379333118,
+  "solve_ms_mean": 16.22438500541058,
+  "fallbacks": 0.0,
+  "success": true
+ },
+ {
+  "plan": "ident",
+  "control": "ident+gp",
+  "seed": 1,
+  "keep": [
+   true,
+   false,
+   false
+  ],
+  "grade": 0.06,
+  "plan_time": 37.47670429673199,
+  "status": "completed",
+  "lap_time": 36.95077218916635,
+  "dev_rms": 0.11752947836559716,
+  "dev_max": 0.35283890650967137,
+  "edge_margin_min": 0.2676515751665063,
+  "v_err_rms": 0.11045384416519317,
+  "solve_ms_mean": 18.532882600000548,
+  "fallbacks": 0.0,
+  "success": true
+ },
+ {
+  "plan": "ident+gp",
+  "control": "ident",
+  "seed": 1,
+  "keep": [
+   true,
+   false,
+   false
+  ],
+  "grade": 0.06,
+  "plan_time": 37.58906322904755,
+  "status": "completed",
+  "lap_time": 36.97921693584339,
+  "dev_rms": 0.14728560250896247,
+  "dev_max": 0.36587179783591806,
+  "edge_margin_min": 0.22245128974191264,
+  "v_err_rms": 0.12098150620005622,
+  "solve_ms_mean": 15.470477583793016,
+  "fallbacks": 0.0,
+  "success": true
+ },
+ {
+  "plan": "ident+gp",
+  "control": "ident+gp",
+  "seed": 1,
+  "keep": [
+   true,
+   false,
+   false
+  ],
+  "grade": 0.06,
+  "plan_time": 37.58906322904755,
+  "status": "completed",
+  "lap_time": 36.93850873851919,
+  "dev_rms": 0.14965006551346477,
+  "dev_max": 0.37361489118114033,
+  "edge_margin_min": 0.22061191035586036,
+  "v_err_rms": 0.12564498889944578,
+  "solve_ms_mean": 19.68796933242875,
+  "fallbacks": 0.0,
+  "success": true
+ },
+ {
+  "plan": "ident",
+  "control": "ident",
+  "seed": 2,
+  "keep": [
+   true,
+   false,
+   true
+  ],
+  "grade": 0.06,
+  "plan_time": 37.37566830753543,
+  "status": "completed",
+  "lap_time": 36.904067948703904,
+  "dev_rms": 0.10847612946089774,
+  "dev_max": 0.34965912800091226,
+  "edge_margin_min": 0.28647647083428973,
+  "v_err_rms": 0.1075186681415537,
+  "solve_ms_mean": 15.797349540534432,
+  "fallbacks": 0.0,
+  "success": true
+ },
+ {
+  "plan": "ident",
+  "control": "ident+gp",
+  "seed": 2,
+  "keep": [
+   true,
+   false,
+   true
+  ],
+  "grade": 0.06,
+  "plan_time": 37.37566830753543,
+  "status": "completed",
+  "lap_time": 36.69097065933064,
+  "dev_rms": 0.11603148169021603,
+  "dev_max": 0.3083824028633018,
+  "edge_margin_min": 0.24671396075272156,
+  "v_err_rms": 0.13838210170431392,
+  "solve_ms_mean": 18.026872893730552,
+  "fallbacks": 0.0,
+  "success": true
+ },
+ {
+  "plan": "ident+gp",
+  "control": "ident",
+  "seed": 2,
+  "keep": [
+   true,
+   false,
+   true
+  ],
+  "grade": 0.06,
+  "plan_time": 38.101924805098164,
+  "status": "completed",
+  "lap_time": 39.16161619503372,
+  "dev_rms": 0.21233901277308875,
+  "dev_max": 0.5865832718403522,
+  "edge_margin_min": 0.26807969896166517,
+  "v_err_rms": 0.23202825469971755,
+  "solve_ms_mean": 18.025246007653095,
+  "fallbacks": 0.0,
+  "success": true
+ },
+ {
+  "plan": "ident+gp",
+  "control": "ident+gp",
+  "seed": 2,
+  "keep": [
+   true,
+   false,
+   true
+  ],
+  "grade": 0.06,
+  "plan_time": 38.101924805098164,
+  "status": "completed",
+  "lap_time": 40.946776536964045,
+  "dev_rms": 0.8591473895112464,
+  "dev_max": 2.2083582338132595,
+  "edge_margin_min": 0.24696325427323407,
+  "v_err_rms": 0.45428931834020647,
+  "solve_ms_mean": 21.904541282929575,
+  "fallbacks": 0.0,
+  "success": true
+ }
+]

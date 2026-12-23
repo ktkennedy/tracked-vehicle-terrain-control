@@ -33,13 +33,13 @@ ROADS = (("tracked_hill12", "궤도차량 코스, 12 %", "첫 U턴은 오르막,
          ("offroad_loop", "비포장 순환로", "길이 386 m, 경사 최대 15 %. 모양과 높이는 가정값.", 4))
 LOG_KEYS = ("t", "s", "ey", "epsi", "vx")          # 화면이 쓰는 열
 
-# --media 가 만드는 것. 영상을 바꾸려면 여기만 고친다 (인자는 viewer/record.js 의 옵션).
+# --media 가 만드는 것. 영상을 바꾸려면 여기만 고친다 (인자는 viewer/record.js 의 옵션. 끝의 True 는 자막을 짧게: 작은 영상용).
 DEMOS = ("tracked_hill12", "offroad_loop")         # runs/learning/<도로>_bo_0/ 의 주행 -> viewer/demo/learn_<도로>_bo.js
 RUN = "viewer/road_view.html?run=learn_tracked_hill12_bo"
-MEDIA = (("docs/media/learning_hill12.gif", RUN, ["--yaw", "3.14159", "--pit", "0.8", "--dist", "86", "--size", "800x450", "--fps", "15"]),
-         ("docs/media/chase_hill12.gif", RUN, ["--cam", "1", "--from", "12", "--to", "30", "--speed", "2.5", "--fps", "10", "--size", "480x270", "--hold", "0.5"]),
-         ("docs/media/road_maker.jpg", "viewer/road_view.html", ["--size", "1280x760"]),
-         ("docs/media/save_box.png", "viewer/road_view.html", ["--size", "1280x760", "--el", "savebox"]))
+MEDIA = (("docs/media/learning_hill12.gif", RUN, ["--yaw", "3.14159", "--pit", "0.8", "--dist", "86", "--size", "800x450", "--fps", "15"], False),
+         ("docs/media/chase_hill12.gif", RUN, ["--cam", "1", "--from", "12", "--to", "30", "--speed", "2.5", "--fps", "10", "--size", "480x270", "--hold", "0.5"], True),
+         ("docs/media/road_maker.jpg", "viewer/road_view.html", ["--size", "1280x760"], False),
+         ("docs/media/save_box.png", "viewer/road_view.html", ["--size", "1280x760", "--el", "savebox"], False))
 
 
 def slim(lap: dict) -> dict:
@@ -100,6 +100,19 @@ def demo(path: str) -> None:
     print(out, f"{out.stat().st_size / 1e6:.1f} MB   ->  viewer/road_view.html?run={f.stem}")
 
 
+def green_lap(d: dict, short: bool = False) -> str:
+    """영상 자막에 쓸 말: 초록 차가 달리는 바퀴. learn_road.py 는 도로 안에서 가장 빨랐던 바퀴가 마지막 바퀴가 아니면
+    그 바퀴를 '최종 ...' 으로 끝에 한 번 더 싣고, 그 번호를 best 에 적는다."""
+    n = sum(not q["label"].startswith("최종") for q in d["laps"]) - 1          # 학습 횟수
+    how = " + BO" if any("bo" in q for q in d["laps"]) else ""
+    if short:
+        return f"after learning{how}"
+    if not d["laps"][-1]["label"].startswith("최종"):
+        return f"after {n} learning updates{how}"
+    k = d["best"]
+    return f"fastest lap, after {k} of {n} learning updates{how}" if k else f"fastest lap was the first one ({n} learning updates{how})"
+
+
 def media() -> None:
     """기본 도로의 주행 기록 -> road_view.html -> demo/*.js -> docs/media/ 의 영상과 그림."""
     for name, *_ in ROADS:
@@ -114,14 +127,14 @@ def media() -> None:
             print(f"없음: {f}\n  python -m vsim.experiments.learning 을 먼저 돌린다. 이 데모는 건너뛴다.")
             continue
         demo(str(f))
-        laps[f.stem] = len(json.loads(f.read_text(encoding="utf-8"))["laps"]) - 1
+        laps[f.stem] = json.loads(f.read_text(encoding="utf-8"))
     node = shutil.which("node")
-    for out, page, args in MEDIA:
+    for out, page, args, short in MEDIA:
         run = page.partition("?run=")[2]
         if run and run not in laps:
             continue
         cap = ["--caption", "<i style='background:#b3401f'></i>before learning|<i style='background:#66703f'></i>"
-               f"after {laps[run]} learning updates + BO"] if run else []
+               + green_lap(laps[run], short)] if run else []
         cmd = ["node", "viewer/record.js", page, out, *args, *cap]
         (ROOT / out).parent.mkdir(parents=True, exist_ok=True)
         if node is None or subprocess.run([node, *cmd[1:]], cwd=ROOT).returncode != 0:

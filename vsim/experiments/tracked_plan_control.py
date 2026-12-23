@@ -4,6 +4,8 @@
     python -m vsim.experiments.tracked_plan_control --part speed
     python -m vsim.experiments.tracked_plan_control --part gp
     python -m vsim.experiments.tracked_plan_control --part ident
+    python -m vsim.experiments.tracked_plan_control --part grade --part speed --part gp --edge
+                                                             제어기가 그 자리의 도로 폭을 알 때 (<부분>_edge.json)
 
 절차 (모든 부분 공통)
   1. 자료: 이론 토양 모델로 만든 느린 계획(v_max 4 m/s, 경사 6 %)을 이론 모델 MPC 로 한 바퀴. 속도 칸에 측정 잡음을 넣는다
@@ -15,6 +17,13 @@
   gp     외란 GP 를 계획/제어 어느 쪽에 넣는지 (좌우 편차를 모델에 넣지 않은 경우)
   ident  2 에서 추정한 값 자체 (처음 가정, 잡음 시드별 추정, 플랜트의 값). 주행은 하지 않는다
 성공 = 완주하고 차체 옆면이 가장자리를 넘지 않음 (edge_margin_min >= 0). 차량·토양·경사·잡음은 모두 가정값이다.
+
+제어기의 도로 한계 (--edge)
+  기본     차 중심이 가장 좁은 반폭의 80 % 를 넘지 않게 한다. 이 코스에서는 차체가 이미 도로 밖에 있는 값이라 작동하지 않는다.
+           즉 차는 계획을 따라가는 것만으로 도로 안에 남는다 (README 의 첫 표)
+  --edge   예측 단계마다 그 자리의 반폭에서 차 반폭과 EDGE_BUFFER 를 뺀 값이 한계다. drive_road.py, learn_road.py 의 제어기와 같다.
+           3 단계의 주행만 바뀐다. 1 단계의 자료와 2 단계의 모델은 기본과 같아서, 두 결과의 차이는 제어기의 도로 한계뿐이다.
+           ident 는 주행을 하지 않으므로 --edge 와 상관없다
 """
 from __future__ import annotations
 
@@ -40,6 +49,7 @@ SEEDS = (0, 1, 2)
 TRAIN_GRADE, TRAIN_VMAX = 0.06, 4.0
 CASES = (("nominal", "nominal"), ("nominal", "learned"), ("learned", "nominal"), ("learned", "learned"))
 NOMINAL = LearnedModel(SOILS["theory"], name="nominal")
+EDGE_BUFFER = 0.1          # --edge 에서 제어기가 차체 옆면과 가장자리 사이에 남기려는 거리 [m]. drive_road.EDGE_BUFFER 와 같은 값
 
 
 def scene_with_grade(g: float):
@@ -77,21 +87,22 @@ def ident_rows(steps: Steps, ex) -> List[Dict]:
            [soil_values(SOILS["real"], Hidden().wear_R, name="plant")]
 
 
-def evaluate(grade: float, plan_model: LearnedModel, ctrl_model: LearnedModel, **limits) -> Dict:
-    """3 단계: 한 줄 (계획이 안 풀리면 status 에 그 까닭)."""
+def evaluate(grade: float, plan_model: LearnedModel, ctrl_model: LearnedModel, edge: bool = False, **limits) -> Dict:
+    """3 단계: 한 줄 (계획이 안 풀리면 status 에 그 까닭). edge=True 면 제어기가 예측 단계마다 그 자리의 도로 폭을 안다."""
     sc = scene_with_grade(grade)
     pl = plan_tracked(sc, plan_model, TrackedPlanLimits(**limits))
     row = dict(grade=grade, plan_time=pl.lap_time, **limits)
     if not pl.ok:
         return dict(row, status=f"plan: {pl.status}", success=False)
-    m = drive(sc, to_reference(sc, pl), make_controller(sc, ctrl_model)).metrics
+    m = drive(sc, to_reference(sc, pl), make_controller(sc, ctrl_model, local_width=edge),
+              edge_buffer=EDGE_BUFFER if edge else None).metrics
     row.update({k: (float(v) if not isinstance(v, str) else v) for k, v in m.items()})
     return dict(row, success=bool(m["status"] == "completed" and m["edge_margin_min"] >= 0.0))
 
 
 def _job(a) -> Dict:
-    tag, grade, pm, cm, limits = a
-    return dict(tag, **evaluate(grade, pm, cm, **limits))
+    tag, grade, pm, cm, limits, edge = a
+    return dict(tag, **evaluate(grade, pm, cm, edge=edge, **limits))
 
 
 def jobs_for(part: str, steps: Steps, ex) -> List:
@@ -135,13 +146,14 @@ def summarize(rows: List[Dict], keys) -> None:
               f"{f('lap_time', np.mean):9.1f}{f('dev_max', max):12.2f}{f('edge_margin_min', min):12.2f}")
 
 
-def run(part: str, jobs: int = 4, out: Optional[str] = None) -> List[Dict]:
+def run(part: str, jobs: int = 4, out: Optional[str] = None, edge: bool = False) -> List[Dict]:
     steps = collect()
     with ProcessPoolExecutor(jobs) as ex:
-        rows = ident_rows(steps, ex) if part == "ident" else list(ex.map(_job, jobs_for(part, steps, ex)))
+        rows = ident_rows(steps, ex) if part == "ident" else list(ex.map(_job, [j + (edge,) for j in jobs_for(part, steps, ex)]))
     if out:
         os.makedirs(out, exist_ok=True)
-        with open(os.path.join(out, f"{part}.json"), "w", encoding="utf-8") as f:
+        name = part + ("_edge" if edge and part != "ident" else "")
+        with open(os.path.join(out, f"{name}.json"), "w", encoding="utf-8") as f:
             json.dump(rows, f, indent=1)
     return rows
 
@@ -154,10 +166,12 @@ def main(argv=None) -> int:
     ap.add_argument("--part", choices=sorted(KEYS), action="append")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--out", default="results/plan_control")
+    ap.add_argument("--edge", action="store_true",
+                    help="제어기가 그 자리의 도로 폭을 안다 (drive_road.py, learn_road.py 의 제어기). 결과는 <부분>_edge.json 에 쓴다")
     a = ap.parse_args(argv)
     for part in a.part or ["grade"]:
-        print(f"[{part}]")
-        rows = run(part, a.jobs, a.out)
+        print(f"[{part}]" + (" 제어기가 도로 폭을 앎 (--edge)" if a.edge and part != "ident" else ""))
+        rows = run(part, a.jobs, a.out, a.edge)
         if part == "ident":
             for r in rows:
                 print(f"{r['name']:>12s} {str(r.get('seed', '')):>2s}  최대 추진력 {r['F_max']:.1f} kN, mu_t {r['mu_t']:.3f}, f_r {r['f_r']:.4f}, "

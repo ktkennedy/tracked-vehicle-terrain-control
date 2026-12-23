@@ -133,6 +133,13 @@ def test_controller_keeps_the_body_on_the_road_when_it_knows_the_width(lap):
     assert new["status"] == "completed" and new["edge_margin_min"] > 0.0
 
 
+def test_experiments_drive_with_the_controller_of_the_scripts():
+    """--edge 로 돌린 실험의 제어기가 drive_road.py, learn_road.py 의 제어기와 같은 거리를 가장자리에 남긴다."""
+    import drive_road
+    from vsim.experiments import tracked_plan_control
+    assert tracked_plan_control.EDGE_BUFFER == drive_road.EDGE_BUFFER
+
+
 def test_next_thrust_budget():
     """추진력 한도 탐색: 실패가 없으면 한 걸음 올리고, 있으면 기준과 실패한 값의 가운데, 충분히 좁혀지면 멈춘다."""
     from types import SimpleNamespace

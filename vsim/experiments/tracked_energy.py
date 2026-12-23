@@ -1,13 +1,15 @@
 """계획 비용의 에너지 가중치 lambda 를 바꿔 가며 시간과 에너지의 교환을 본다 (궤도 차량).
 
     python -m vsim.experiments.tracked_energy [--jobs 4] [--out results/energy]
+    python -m vsim.experiments.tracked_energy --edge      제어기가 그 자리의 도로 폭을 알 때 (energy_edge.json)
     python -m vsim.experiments.figures     저장한 결과로 그림
 
 비용      J = 랩 시간 [s] + lambda [s/MJ] x 손실 에너지 [MJ] + 작은 입력 변화 벌점
 제약      추진력 예산 eta, 코스 폭 여유, 구동계 변화율 (비용에 넣지 않는다)
 평가      계획이 아니라 **달린 결과**로 한다: 랩 시간, 플랜트가 실제로 잃은 에너지, 계획에서 벗어난 거리.
           점수 = 랩 + lambda x 손실 + w_dev x max(0, 최대 이탈 - e_req).  실패한 주행은 inf
-학습과 주행 절차는 tracked_plan_control 과 같다 (계획과 제어에 같은 추정 모델). 모든 값은 가정값이다.
+학습과 주행 절차는 tracked_plan_control 과 같다 (계획과 제어에 같은 추정 모델). --edge 의 뜻도 같다: 계획과 모델은 그대로이고
+주행하는 제어기의 도로 한계만 바뀐다. 모든 값은 가정값이다.
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ from typing import Dict, List, Sequence
 
 import numpy as np
 
-from vsim.experiments.tracked_plan_control import SEEDS, collect, learn, scene_with_grade
+from vsim.experiments.tracked_plan_control import EDGE_BUFFER, SEEDS, collect, learn, scene_with_grade
 from vsim.plan.tracked_mintime import TrackedPlan, TrackedPlanLimits, ground_losses, plan_tracked, to_reference
 from vsim.tracked.offroad import drive, driven_energy, make_controller
 
@@ -70,27 +72,28 @@ def sweep_plans(scene, mdl, lambdas: Sequence[float] = LAMBDAS, loss_fn=ground_l
     return out
 
 
-def drive_row(scene, plan: TrackedPlan, ctrl_model) -> Dict:
-    """계획 하나를 달린 결과 한 줄."""
+def drive_row(scene, plan: TrackedPlan, ctrl_model, edge: bool = False) -> Dict:
+    """계획 하나를 달린 결과 한 줄. edge=True 면 제어기가 예측 단계마다 그 자리의 도로 폭을 안다."""
     row = dict(lam=plan.limits.w_energy, plan_time=plan.lap_time, plan_energy=plan.energy)
     if not plan.ok:
         return dict(row, status=f"plan: {plan.status}", success=False)
-    r = drive(scene, to_reference(scene, plan), make_controller(scene, ctrl_model))
+    r = drive(scene, to_reference(scene, plan), make_controller(scene, ctrl_model, local_width=edge),
+              edge_buffer=EDGE_BUFFER if edge else None)
     m = {k: (v if isinstance(v, str) else float(v)) for k, v in r.metrics.items()}
     return dict(row, **m, **driven_energy(scene, r.log), success=bool(m["status"] == "completed" and m["edge_margin_min"] >= 0.0))
 
 
 def _job(a) -> List[Dict]:
-    grade, seed, mdl = a
+    grade, seed, mdl, edge = a
     sc = scene_with_grade(grade)
-    return [dict(grade=grade, seed=seed, **drive_row(sc, pl, mdl)) for pl in sweep_plans(sc, mdl)]
+    return [dict(grade=grade, seed=seed, **drive_row(sc, pl, mdl, edge)) for pl in sweep_plans(sc, mdl)]
 
 
-def run(jobs: int = 4) -> List[Dict]:
+def run(jobs: int = 4, edge: bool = False) -> List[Dict]:
     st = collect()
     with ProcessPoolExecutor(jobs) as ex:
         L = list(ex.map(learn, [st] * len(SEEDS), SEEDS))
-        return [r for rs in ex.map(_job, [(g, s, L[s]) for g in GRADES for s in SEEDS]) for r in rs]
+        return [r for rs in ex.map(_job, [(g, s, L[s], edge) for g in GRADES for s in SEEDS]) for r in rs]
 
 
 def summarize(rows: List[Dict]) -> None:
@@ -108,9 +111,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="시간과 에너지의 교환 (궤도 차량)")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--out", default="results/energy")
+    ap.add_argument("--edge", action="store_true",
+                    help="제어기가 그 자리의 도로 폭을 안다 (drive_road.py, learn_road.py 의 제어기). 결과는 energy_edge.json 에 쓴다")
     a = ap.parse_args(argv)
-    path = os.path.join(a.out, "energy.json")
-    rows = run(a.jobs)
+    path = os.path.join(a.out, "energy_edge.json" if a.edge else "energy.json")
+    rows = run(a.jobs, a.edge)
     os.makedirs(a.out, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(rows, f, indent=1)

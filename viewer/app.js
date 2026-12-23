@@ -210,6 +210,7 @@ function refresh(o = {}) { compute(); build3d(o.fast); if (!o.fast) logList(); c
 function curLog() { return logs[+$('mode').value - 1] || null; }
 function ghostLog() { const l = logs[+$('gh').value - 1]; return l && curLog() && l !== curLog() ? l : null; }
 const nameOf = l => l.label || (l.model === 'real' ? '흙을 정확히 알 때' : '흙을 잘못 알 때'), done = l => l.metrics.status === 'completed';
+const isFinal = l => /^최종/.test(l.label || '');          // learn_road.py 가 가장 빨랐던 바퀴를 끝에 한 번 더 실은 것
 function logList() {
   const was = $('mode').value, wg = $('gh').value, all = [...(!doc.pts && !doc.dense ? preset(doc.base).logs : []), ...(extra.logs || [])].filter(l => Math.abs(l.length - R.L) < R.L * .005), same = all.length === logs.length && all.every((l, i) => l === logs[i]); logs = all;
   $('mode').replaceChildren(new Option('일정한 속도로 가운데를 달리기', 0), ...logs.map((l, i) => new Option('시뮬레이션: ' + nameOf(l), i + 1))); $('gh').replaceChildren(new Option('비교할 차 없음', 0), ...logs.map((l, i) => new Option('함께 달릴 빨간 차: ' + nameOf(l), i + 1)));
@@ -218,8 +219,8 @@ function logList() {
 function logNote() {
   const l = curLog(), m = l?.metrics, f = (v, d = 1) => Number.isFinite(v) ? v.toFixed(d) : '-'; $('hzkey').hidden = !l?.horizon; $('hzbox').hidden = !l;
   $('lognote').textContent = !l ? '' : (done(l) ? `한 바퀴 ${f(m.lap_time)}초 완주, 계획에서 최대 ${f(m.dev_max)} m 벗어남.` : `도로를 벗어나 ${f(l.log.t.at(-1), 0)}초에 중단. 계획에서 최대 ${f(m.dev_max)} m 벗어남.`) + ' 궤도차량 MPC를 실제로 돌린 기록입니다.' + (l.horizon ? '' : ' 이 기록에는 예측 구간이 없습니다.');
-  const V = extra.values, on = logs.some(x => x.label) && V; $('learn').hidden = !on; if (!on) return; converge(logs.filter(x => x.label)); const row = (t, c) => { const r = document.createElement('tr'); for (const x of c) { const e = document.createElement(t); e.textContent = x; r.append(e); } return r; };
-  $('laps').replaceChildren(row('th', ['바퀴', '한 바퀴', '계획 이탈', '가장자리 여유']), ...logs.filter(x => x.label).map(x => row('td', [x.label, done(x) ? f(x.metrics.lap_time) + '초' : '이탈', f(x.metrics.dev_max) + ' m', f(x.metrics.edge_margin_min, 2) + ' m'])));
+  const V = extra.values, on = logs.some(x => x.label) && V; $('learn').hidden = !on; if (!on) return; const N = logs.filter(x => x.label && !isFinal(x)), best = Number.isInteger(extra.best) && N[extra.best] ? extra.best : -1; converge(N, best, logs.some(isFinal) || best === N.length - 1); const row = (t, c) => { const r = document.createElement('tr'); for (const x of c) { const e = document.createElement(t); e.textContent = x; r.append(e); } return r; };
+  $('laps').replaceChildren(row('th', ['바퀴', '한 바퀴', '계획 이탈', '가장자리 여유']), ...N.map((x, i) => row('td', [x.label + (i === best ? ' ★' : ''), done(x) ? f(x.metrics.lap_time) + '초' : '이탈', f(x.metrics.dev_max) + ' m', f(x.metrics.edge_margin_min, 2) + ' m'])));
   $('vals').replaceChildren(row('th', ['모델', '최대 추진력', '옆 저항', '궤도 마모']), ...V.map(x => row('td', [x.name, f(x.F_max) + ' kN', f(x.mu_t, 2), f(100 * x.wear) + ' %'])));
 }
 const okLog = j => j?.kind === 'vsim_road_drive' && ['t', 's', 'ey', 'epsi', 'vx'].every(k => Array.isArray(j.log?.[k]) && j.log[k].length > 1 && j.log[k].every(Number.isFinite));
@@ -235,17 +236,18 @@ function frame(box, title, H, xs, lo, hi, xl) {    // 축과 눈금을 그리고
   return { g, X, Y, W, hover };
 }
 let boSel = -1;
-function converge(L) {
+function converge(L, top = -1, kept = false) {
   const lt = L.map((x, i) => ({ x: i, l: x, y: done(x) ? x.metrics.lap_time : null })), ok = lt.filter(p => p.y != null).map(p => p.y); $('cvl').hidden = !ok.length;
   if (ok.length) {
     const a = Math.min(...ok), b = Math.max(...ok), pad = Math.max(1, (b - a) * .18), f = frame($('cvl'), '학습할수록 한 바퀴 시간 [초]', 170, [-.3, L.length - .7], a - pad, b + pad, '학습 횟수');
     let d = '', pen = false; for (const p of lt) { if (p.y == null) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${f.X(p.x)} ${f.Y(p.y)}`; pen = true; } f.g.append(nE('path', { d, fill: 'none', stroke: 'var(--clay)', 'stroke-width': 2 }));
-    for (const p of lt) { f.g.append(nE('text', { x: f.X(p.x), y: 150, 'text-anchor': 'middle' }, p.x ? p.x : '전')); if (p.y == null) f.g.append(nE('text', { x: f.X(p.x), y: 26, 'text-anchor': 'middle', style: 'fill:var(--hot);font-weight:600' }, '✕ 이탈')); else f.g.append(nE('circle', { cx: f.X(p.x), cy: f.Y(p.y), r: 4.5, fill: 'var(--clay)', stroke: 'var(--bg)', 'stroke-width': 2 }), nE('text', { x: f.X(p.x), y: f.Y(p.y) - 9, 'text-anchor': 'middle', style: 'fill:var(--ink)' }, p.y.toFixed(1))); }
-    f.hover(lt, p => `${p.l.label}\n${p.y == null ? '도로 이탈' : p.y.toFixed(2) + '초'}\n계획 이탈 최대 ${p.l.metrics.dev_max.toFixed(2)} m`);
+    for (const p of lt) { f.g.append(nE('text', { x: f.X(p.x), y: 150, 'text-anchor': 'middle' }, p.x ? p.x : '전')); if (p.y == null) f.g.append(nE('text', { x: f.X(p.x), y: 26, 'text-anchor': 'middle', style: 'fill:var(--hot);font-weight:600' }, '✕ 이탈')); else f.g.append(...(p.x === top ? [nE('circle', { cx: f.X(p.x), cy: f.Y(p.y), r: 9, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 1.5 })] : []), nE('circle', { cx: f.X(p.x), cy: f.Y(p.y), r: 4.5, fill: 'var(--clay)', stroke: 'var(--bg)', 'stroke-width': 2 }), nE('text', { x: f.X(p.x), y: f.Y(p.y) - (p.x === top ? 13 : 9), 'text-anchor': 'middle', style: 'fill:var(--ink)' }, p.y.toFixed(1))); }
+    f.hover(lt, p => `${p.l.label}${p.x === top ? ' ★ 가장 빠름' : ''}\n${p.y == null ? '도로 이탈' : p.y.toFixed(2) + '초'}\n계획 이탈 최대 ${p.l.metrics.dev_max.toFixed(2)} m`);
+    if (top >= 0) { const k = document.createElement('div'); k.className = 'keys'; k.textContent = `★ 동그라미: 도로 안에서 완주한 바퀴 가운데 가장 빠른 바퀴(${L[top].label}).${kept ? ' 이 계획을 최종으로 남기고, 초록 차가 이 바퀴를 달립니다.' : ''}`; $('cvl').append(k); }
   }
   const B = L.map((x, i) => ({ i, x, b: x.bo })).filter(q => q.b?.y?.length); $('bobox').hidden = !B.length; if (!B.length) return;
   if (!B.some(q => q.i === boSel)) boSel = B.at(-1).i;
-  $('bok').replaceChildren(...B.map(q => { const e = document.createElement('button'); e.textContent = `학습 ${q.i}`; e.setAttribute('aria-pressed', q.i === boSel); e.onclick = () => { boSel = q.i; converge(L); }; return e; }));
+  $('bok').replaceChildren(...B.map(q => { const e = document.createElement('button'); e.textContent = `학습 ${q.i}`; e.setAttribute('aria-pressed', q.i === boSel); e.onclick = () => { boSel = q.i; converge(L, top, kept); }; return e; }));
   const best = y => { let m = 1 / 0; return y.map(v => m = Math.min(m, v)); }, q = B.find(q => q.i === boSel), y = q.b.y, bh = best(y), n0 = q.b.n_init, real = done(q.x) ? q.x.metrics.lap_time : null;
   const lo = Math.min(...B.map(q => q.b.best), ...(real ? [real] : [])), hi = Math.min(Math.max(...y), lo * 1.3), pd = (hi - lo) * .06, f = frame($('cvb'), `학습 ${q.i}번 후: 가상 주행 점수 [초], 낮을수록 좋음`, 230, [1, y.length], lo - pd, hi + pd, '가상 주행 번호'), cl = v => Math.min(v, hi);
   f.g.append(nE('rect', { x: f.X(1), y: 14, width: f.X(n0 + .5) - f.X(1), height: 178, fill: 'var(--soft)' })); f.g.insertBefore(f.g.lastChild, f.g.firstChild);
@@ -260,8 +262,8 @@ function converge(L) {
 }
 function takeRun(j) {                // 주행 json 하나 또는 학습 json 을 재생한다
   const L = j.kind === 'vsim_road_learn' ? j.laps : [j]; if (!L?.length || !L.every(okLog)) return false;
-  extra.logs = L; extra.values = j.values || null; logList(); const i = logs.indexOf(L.at(-1)); if (i < 0) { say(`이 주행은 길이 ${(+j.length).toFixed(0)} m인 다른 도로의 기록입니다. 그 도로를 먼저 불러와 주세요.`); return true; }
-  $('mode').value = i + 1; if (L.length > 1) $('gh').value = logs.indexOf(L[0]) + 1; logNote(); t = 0; setCam(1); setPlay(true); say(L.length > 1 ? '초록 차는 학습 후, 빨간 차는 학습 전입니다.' : '주행 기록을 재생합니다.'); return true;
+  extra.logs = L; extra.values = j.values || null; extra.best = j.kind === 'vsim_road_learn' ? j.best : null; logList(); const i = logs.indexOf(L.at(-1)); if (i < 0) { say(`이 주행은 길이 ${(+j.length).toFixed(0)} m인 다른 도로의 기록입니다. 그 도로를 먼저 불러와 주세요.`); return true; }
+  $('mode').value = i + 1; if (L.length > 1) $('gh').value = logs.indexOf(L[0]) + 1; logNote(); t = 0; setCam(1); setPlay(true); say(L.length < 2 ? '주행 기록을 재생합니다.' : isFinal(L.at(-1)) ? `초록 차는 가장 빨랐던 바퀴(${L[j.best]?.label || '학습 후'}), 빨간 차는 학습 전입니다.` : '초록 차는 학습 후, 빨간 차는 학습 전입니다.'); return true;
 }
 
 // ---- 조작
