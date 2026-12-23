@@ -48,6 +48,8 @@ def compact(case) -> dict:
     d = json.loads(result_file(*case).read_text(encoding="utf-8"))
     laps = []
     for q in d["laps"]:
+        if q["label"].startswith("최종"):             # 가장 좋았던 바퀴를 다시 실은 것 (learn_road.py). 번호는 d["best"]
+            continue
         m = q["metrics"]
         done = m["status"] == "completed"
         r = dict(completed=done, success=bool(done and m["edge_margin_min"] >= 0), lap_time=m["lap_time"] if done else None,
@@ -55,7 +57,7 @@ def compact(case) -> dict:
         if "bo" in q:
             r["bo"] = {k: q["bo"][k] for k in ("n_init", "y", "first", "best", "best_at", "lap_best", "wall_s")}
         laps.append(r)
-    return dict(road=case[0], method=case[1], seed=case[2], laps=laps)
+    return dict(road=case[0], method=case[1], seed=case[2], laps=laps, best=d.get("best"))
 
 
 def combined_log(case) -> str:

@@ -121,6 +121,29 @@ def test_fast_mpc_matches_ipopt(lap):
     assert b["lap_time"] == pytest.approx(a["lap_time"], abs=0.3) and b["dev_max"] == pytest.approx(a["dev_max"], abs=0.1)
 
 
+def test_controller_keeps_the_body_on_the_road_when_it_knows_the_width(lap):
+    """흙을 잘못 안 계획을 따라갈 때: 그 자리의 폭을 아는 제어기는 차체를 도로 안에 두고, 폭 하나만 아는 제어기는 벗어난다."""
+    lim = lap[2]
+    scene = make_scene(zones=((52.0, 108.0, 0.12), (162.0, 218.0, -0.12)))      # 오르막 12 %
+    wrong = LearnedModel(THEORY, None, "theory", 0.0)
+    ref = to_reference(scene, plan_tracked(scene, wrong, lim))
+    old = drive(scene, ref, make_controller(scene, wrong)).metrics
+    new = drive(scene, ref, make_controller(scene, wrong, local_width=True), edge_buffer=0.1).metrics
+    assert old["edge_margin_min"] < 0.0
+    assert new["status"] == "completed" and new["edge_margin_min"] > 0.0
+
+
+def test_next_thrust_budget():
+    """추진력 한도 탐색: 실패가 없으면 한 걸음 올리고, 있으면 기준과 실패한 값의 가운데, 충분히 좁혀지면 멈춘다."""
+    from types import SimpleNamespace
+    from learn_road import next_eta
+    a = SimpleNamespace(eta_step=0.05, eta_max=0.95)
+    assert next_eta(0.80, 1.95, a) == pytest.approx(0.85)
+    assert next_eta(0.93, 1.95, a) == pytest.approx(0.95)
+    assert next_eta(0.85, 0.90, a) == pytest.approx(0.875)
+    assert next_eta(0.875, 0.89, a) == pytest.approx(0.875)
+
+
 def _zip_of(src_map, name, path, extra=()):
     """맵 폴더를 도로 만들기 화면이 주는 모양(maps/<이름>/...)의 zip 으로 만든다."""
     import zipfile

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import casadi as ca
 import numpy as np
 
+from drive_road import EDGE_BUFFER
 from vsim.plan.bo_traj import CandidateTraj, TrajBasis, minimize_lcb
 from vsim.tracked.qp import QPTracker
 from vsim.tracked import model as M
@@ -47,8 +48,10 @@ class ModelCar:
 class FastMPC:
     """make_controller 의 MPC 와 같은 비용과 예측 모델을 QP 로 푸는 제어기. drive() 가 부르는 꼴에 맞춘다."""
 
-    def __init__(self, scene, mdl, N=12, dt=0.1):
+    def __init__(self, scene, mdl, N=12, dt=0.1, edge_buffer=None):
+        """edge_buffer [m] 를 주면 실제 주행의 제어기처럼 단계마다 그 자리의 도로 폭을 쓴다 (drive_road.EDGE_BUFFER)."""
         p = scene.params
+        self.track, self.free = scene.track, None if edge_buffer is None else 0.5 * p.body_width + edge_buffer
         w = TrackedWeights(q_ey=3.0, q_epsi=20.0, q_v=2.0, r_du=4.0)             # make_controller 의 기본값
         step = make_offroad_step(mdl, p, dt, 5)
         x, u, k, t = ca.SX.sym("x", 6), ca.SX.sym("u", 2), ca.SX.sym("k"), ca.SX.sym("t", 3)
@@ -68,7 +71,10 @@ class FastMPC:
         terr = np.zeros((self.N + 1, 3))
         terr[:, 0] = ref["soil"]
         n0 = self.qp.n_fail
-        u = self.qp.solve(x0, ref, terr, self.hw)
+        hw = self.hw
+        if self.free is not None:                                # QP 의 한계는 width_scale x hw 이므로 미리 나눠 둔다
+            hw = np.maximum(np.asarray(self.track.half_width(ref["s"]), float) - self.free, 0.0) / self.qp.mpc.width_scale
+        u = self.qp.solve(x0, ref, terr, hw)
         return u, dict(solve_time_ms=0.0, fallback=self.qp.n_fail > n0)
 
 
@@ -84,7 +90,7 @@ class BOPlan:
 
 
 def choose_plan(scene, mdl, base, lim, prev=None, n_init=20, n_trials=50, seed=0, dn=1.0, dv=1.0, need=0.2, w_out=0.05, w_edge=5.0,
-                dev_ok=0.5, w_dev=1.0):
+                dev_ok=0.5, w_dev=1.0, edge_buffer=EDGE_BUFFER):
     """최소 시간 계획 base 근처에서 가상 주행 점수가 가장 좋은 계획을 찾는다. 반환 (계획, 기록).
 
     점수 = 바퀴 시간 + w_out x (가장자리 여유가 need 보다 작은 순간의 수) + w_edge x (여유가 가장 모자란 만큼 [m])
@@ -97,7 +103,7 @@ def choose_plan(scene, mdl, base, lim, prev=None, n_init=20, n_trials=50, seed=0
     cand = CandidateTraj(tr, b, basis, lambda s: np.asarray(tr.half_width(s), float) - 0.5 * p.body_width - lim.margin,
                          lim.v_min, lim.v_max)
     car = Scene(tr, p, scene.grade, ModelCar(p, mdl, scene.grade))
-    ctrl = FastMPC(scene, mdl)
+    ctrl = FastMPC(scene, mdl, edge_buffer=edge_buffer)
     x0 = [np.zeros(10)]
     if prev is not None:
         f = lambda s, a: basis.coeffs(np.interp(basis.s, s, a, period=tr.length))  # noqa: E731

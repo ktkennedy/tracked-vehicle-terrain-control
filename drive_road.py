@@ -141,12 +141,18 @@ class Recorder:
         return u, info
 
 
-def run_lap(scene, mdl, pl):
-    """한 바퀴. 결과의 pred (주기 수, N+1, 3) 는 그 순간 제어기가 예측한 앞으로 N dt 초의 (s, ey, epsi)."""
+EDGE_BUFFER = 0.1          # 제어기가 차체 옆면과 도로 가장자리 사이에 남기려는 거리 [m]
+
+
+def run_lap(scene, mdl, pl, edge_buffer=EDGE_BUFFER, plan_start=True):
+    """한 바퀴. 결과의 pred (주기 수, N+1, 3) 는 그 순간 제어기가 예측한 앞으로 N dt 초의 (s, ey, epsi).
+    제어기는 예측 단계마다 그 자리의 도로 폭을 안다 (edge_buffer=None 이면 가장 좁은 폭 하나만 아는 이전 방식)."""
     from vsim.plan.tracked_mintime import to_reference
     from vsim.tracked.offroad import drive, make_controller
-    rec = Recorder(make_controller(scene, mdl))
-    r = drive(scene, to_reference(scene, pl), rec, t_max=3.0 * pl.lap_time + 20.0)
+    rec = Recorder(make_controller(scene, mdl, local_width=edge_buffer is not None))
+    W = getattr(pl, "W", None) if plan_start else None                           # 최소 시간 계획이면 출발선의 (vy, r, uL, uR) 도 계획대로
+    r = drive(scene, to_reference(scene, pl), rec, t_max=3.0 * pl.lap_time + 20.0, edge_buffer=edge_buffer,
+              start=None if W is None else W[0, 3:7])
     r.pred, r.pred_dt = np.array(rec.pred)[:len(r.log["t"])], rec.dt
     return r
 

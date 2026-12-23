@@ -373,13 +373,18 @@ def make_scene(soil="real", hidden: Hidden = Hidden(), zones=GRADE_ZONES, map_di
 
 
 def make_controller(scene: Scene, mdl: LearnedModel, N: int = 12, dt: float = 0.1, substeps: int = 5,
-                    weights: Optional[TrackedWeights] = None, step_builder: Callable = make_offroad_step) -> TrackedMPC:
+                    weights: Optional[TrackedWeights] = None, step_builder: Callable = make_offroad_step,
+                    local_width: bool = False) -> TrackedMPC:
     """vsim.tracked.mpc 의 MPC 를 그대로 쓰고 예측 모델만 바꾼다. 매개변수 'soil' 자리에는 그 단계의 경사각을 넣는다."""
     p = scene.params
     build = lambda kind, params, soil, dt_, sub: step_builder(mdl, p, dt_, sub)  # noqa: E731
     w = weights or TrackedWeights(q_ey=3.0, q_epsi=20.0, q_v=2.0, r_du=4.0)
-    return TrackedMPC(p, mdl.soil, scene.track.half_width_min, N=N, dt=dt, substeps=substeps, weights=w,
-                      funcs=dict(make_step=build))
+    funcs = dict(make_step=build)
+    if local_width:                                      # 단계마다 그 자리의 도로 폭을 받는 MPC (drive 의 edge_buffer 와 함께)
+        from functools import partial
+        from vsim.tracked.mpc import build_tracked_nlp
+        funcs["build_tracked_nlp"] = partial(build_tracked_nlp, local_width=True)
+    return TrackedMPC(p, mdl.soil, scene.track.half_width_min, N=N, dt=dt, substeps=substeps, weights=w, funcs=funcs)
 
 
 @dataclass
@@ -389,8 +394,15 @@ class DriveResult:
     steps: Steps
 
 
-def drive(scene: Scene, reference, ctrl: TrackedMPC, t_max: float = 120.0, body_half: Optional[float] = None) -> DriveResult:
-    """기준 궤적을 한 바퀴 따라간다. dev = ey - ey_ref (계획에서 벗어난 거리), 가장자리 여유 = 폭/2 - |ey| - 차 폭/2."""
+def drive(scene: Scene, reference, ctrl: TrackedMPC, t_max: float = 120.0, body_half: Optional[float] = None,
+          edge_buffer: Optional[float] = None, start: Optional[Sequence[float]] = None) -> DriveResult:
+    """기준 궤적을 한 바퀴 따라간다. dev = ey - ey_ref (계획에서 벗어난 거리), 가장자리 여유 = 폭/2 - |ey| - 차 폭/2.
+
+    edge_buffer [m] 를 주면 제어기에 그 자리의 도로 폭을 알려 준다: 예측 단계마다 |ey| <= 폭/2 - 차 폭/2 - edge_buffer.
+    제어기는 make_controller(..., local_width=True) 로 만든 것이어야 한다 (아니면 이 값은 쓰이지 않는다).
+    주지 않으면 제어기는 도로에서 가장 좁은 곳의 폭 하나만 안다 (폭이 일정한 도로용, 이전 방식).
+    start = (vy, r, uL, uR): 출발선에서의 값. 주지 않으면 옆 속도와 요레이트 0, 두 궤도 속도는 기준 속도로 출발한다
+    (출발선이 급커브 안에 있으면 그 순간 차가 돌고 있지 않아 바로 벗어날 수 있다)."""
     tr, p, plant = scene.track, scene.params, scene.plant
     L, dt = tr.length, ctrl.dt
     bh = 0.5 * p.body_width if body_half is None else body_half
@@ -399,6 +411,8 @@ def drive(scene: Scene, reference, ctrl: TrackedMPC, t_max: float = 120.0, body_
     X0, Y0, psi0 = tr.frenet_to_global(0.0, ey0, ep0)
     x = np.array([X0, Y0, psi0, v0, 0.0, 0.0])
     u = np.array([v0, v0])
+    if start is not None:
+        x[4:], u = np.asarray(start[:2], float), np.clip(np.asarray(start[2:], float), -p.u_max, p.u_max)
     keys = "t s ey epsi vx vy r uL uR ey_ref v_ref theta solve_ms fallback X Y".split()
     log: Dict[str, List[float]] = {k: [] for k in keys}
     rows, s_hint, s_prev, xF_prev = [], 0.0, 0.0, None
@@ -424,6 +438,8 @@ def drive(scene: Scene, reference, ctrl: TrackedMPC, t_max: float = 120.0, body_
         h = PathLookup(reference, s, s, x[3]).horizon(ctrl.N, dt)
         ref = {n: np.asarray(h[n], float).reshape(-1) for n in ("s", "ey", "epsi", "v", "kappa")}
         ref["soil"] = np.asarray(scene.grade(ref["s"]), float)
+        if edge_buffer is not None:
+            ref["ey_max"] = np.maximum(np.asarray(tr.half_width(ref["s"]), float) - bh - edge_buffer, 0.0)
         cmd, info = ctrl.compute(xF, ref, u)
         u = np.clip(u + np.clip(cmd - u, -p.du_max * dt, p.du_max * dt), -p.u_max, p.u_max)
         kap, th = float(tr.kappa(s)), float(scene.grade(s))

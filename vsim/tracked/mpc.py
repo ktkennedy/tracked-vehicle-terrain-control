@@ -62,6 +62,7 @@ class TrackedNLP:
     lbg: np.ndarray
     ubg: np.ndarray
     step_fn: Any               # (x, u, kappa, soil) -> x_next
+    wmax: Optional[float] = None   # local_width 로 만들었을 때만: ref 에 ey_max 가 없으면 쓰는 |ey| 한계 [m]
 
     @property
     def n_w(self) -> int:
@@ -94,14 +95,21 @@ def add_residual(step_fn: ca.Function, mean_fn: ca.Function, feature_names: Sequ
 # ---------------------------------------------------------------------------- NLP
 def build_tracked_nlp(step_fn: ca.Function, N: int, dt: float, half_width: float, u_max: float, du_max: float,
                       weights: Optional[TrackedWeights] = None, width_scale: float = 0.8,
-                      solver_opts: Optional[Dict[str, Any]] = None) -> TrackedNLP:
+                      solver_opts: Optional[Dict[str, Any]] = None, local_width: bool = False) -> TrackedNLP:
+    """local_width=False: |ey| 한계가 모든 단계에서 width_scale x half_width 로 같다 (폭이 일정한 도로).
+    local_width=True: 한계가 단계마다의 매개변수 ey_max (N+1) 이다. 폭이 변하는 도로에서 그 자리의 폭을 넣는다."""
     w8 = weights if weights is not None else TrackedWeights()
     X = ca.SX.sym("X", NX, N + 1)
     U = ca.SX.sym("U", NU, N)
     E = ca.SX.sym("eps", N)
     P_ey, P_epsi, P_v, P_k, P_s = (ca.SX.sym(n, N + 1) for n in ("ey_ref", "epsi_ref", "v_ref", "kappa", "soil"))
     P_up = ca.SX.sym("u_prev", NU)
-    P = ca.vertcat(P_ey, P_epsi, P_v, P_k, P_s, P_up)
+    wmax = width_scale * half_width
+    if local_width:
+        P_w = ca.SX.sym("ey_max", N + 1)
+        P, lim, bound = ca.vertcat(P_ey, P_epsi, P_v, P_k, P_s, P_up, P_w), P_w[1:], 0.0
+    else:
+        P, lim, bound = ca.vertcat(P_ey, P_epsi, P_v, P_k, P_s, P_up), 0.0, wmax
 
     g_dyn = [X[:, k + 1] - step_fn(X[:, k], U[:, k], P_k[k], P_s[k]) for k in range(N)]
     ey = X[1, 1:].T
@@ -109,31 +117,35 @@ def build_tracked_nlp(step_fn: ca.Function, N: int, dt: float, half_width: float
     J = w8.q_ey * ca.sumsqr(ey - P_ey[1:]) + w8.q_epsi * ca.sumsqr(X[2, 1:].T - P_epsi[1:]) \
         + w8.q_v * ca.sumsqr(X[3, 1:].T - P_v[1:]) + w8.r_du * ca.sumsqr(dU) \
         + w8.r_dd * ca.sumsqr(U[1, :] - U[0, :]) + w8.slack_lin * ca.sum1(E) + w8.slack_quad * ca.sumsqr(E)
-    g = ca.vertcat(*g_dyn, ey - E, ey + E, ca.vec(dU))
+    g = ca.vertcat(*g_dyn, ey - E - lim, ey + E + lim, ca.vec(dU))
     w = ca.vertcat(ca.vec(X), ca.vec(U), E)
     opts = dict(SOLVER_OPTS)
     opts.update(solver_opts or {})
     solver = ca.nlpsol("tracked_mpc", "ipopt", {"x": w, "f": J, "g": g, "p": P}, opts)
 
-    wmax = width_scale * half_width
     lbw = np.concatenate([np.full(NX * (N + 1), -np.inf), np.full(NU * N, -u_max), np.zeros(N)])
     ubw = np.concatenate([np.full(NX * (N + 1), np.inf), np.full(NU * N, u_max), np.full(N, np.inf)])
     dmax = du_max * dt
-    lbg = np.concatenate([np.zeros(NX * N), np.full(N, -np.inf), np.full(N, -wmax), np.full(NU * N, -dmax)])
-    ubg = np.concatenate([np.zeros(NX * N), np.full(N, wmax), np.full(N, np.inf), np.full(NU * N, dmax)])
+    lbg = np.concatenate([np.zeros(NX * N), np.full(N, -np.inf), np.full(N, -bound), np.full(NU * N, -dmax)])
+    ubg = np.concatenate([np.zeros(NX * N), np.full(N, bound), np.full(N, np.inf), np.full(NU * N, dmax)])
     return TrackedNLP(N, dt, solver, ca.Function("f", [w, P], [J]), ca.Function("g", [w, P], [g]),
-                      lbw, ubw, lbg, ubg, step_fn)
+                      lbw, ubw, lbg, ubg, step_fn, wmax if local_width else None)
 
 
 def param_vector(ref: Dict[str, np.ndarray], u_prev) -> np.ndarray:
-    """p = [ey_ref, epsi_ref, v_ref, kappa, soil (각 N+1), u_prev (2)]."""
+    """p = [ey_ref, epsi_ref, v_ref, kappa, soil (각 N+1), u_prev (2)]. ref 에 ey_max 가 있으면 끝에 붙인다 (local_width 용)."""
     return np.concatenate([ref["ey"], ref["epsi"], ref["v"], ref["kappa"], ref["soil"],
-                           np.asarray(u_prev, float).reshape(2)])
+                           np.asarray(u_prev, float).reshape(2), np.asarray(ref.get("ey_max", ()), float)])
 
 
 def solve_tracked(nlp: TrackedNLP, x0, ref: Dict[str, np.ndarray], u_prev, w0):
     """x0 칸을 지금 상태로 묶고 푼다. 성공 (w, info), 실패 (None, info)."""
     lbw, ubw = nlp.lbw.copy(), nlp.ubw.copy()
+    wmax = getattr(nlp, "wmax", None)
+    if wmax is None:
+        ref = {k: v for k, v in ref.items() if k != "ey_max"}
+    elif "ey_max" not in ref:
+        ref = dict(ref, ey_max=np.full(nlp.N + 1, wmax))
     lbw[:NX] = x0
     ubw[:NX] = x0
     t0 = time.perf_counter()
