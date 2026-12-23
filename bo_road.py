@@ -14,7 +14,7 @@ import casadi as ca
 import numpy as np
 
 from drive_road import EDGE_BUFFER
-from vsim.plan.bo_traj import CandidateTraj, TrajBasis, minimize_lcb
+from vsim.plan.bo_traj import BASES, CandidateTraj, minimize_lcb
 from vsim.tracked.qp import QPTracker
 from vsim.tracked import model as M
 from vsim.tracked.offroad import Scene, drive, effective_input, make_offroad_step, model_accel
@@ -90,16 +90,17 @@ class BOPlan:
 
 
 def choose_plan(scene, mdl, base, lim, prev=None, n_init=20, n_trials=50, seed=0, dn=1.0, dv=1.0, need=0.2, w_out=0.05, w_edge=5.0,
-                dev_ok=0.5, w_dev=1.0, edge_buffer=EDGE_BUFFER):
+                dev_ok=0.5, w_dev=1.0, edge_buffer=EDGE_BUFFER, basis="wavelet"):
     """최소 시간 계획 base 근처에서 가상 주행 점수가 가장 좋은 계획을 찾는다. 반환 (계획, 기록).
 
     점수 = 바퀴 시간 + w_out x (가장자리 여유가 need 보다 작은 순간의 수) + w_edge x (여유가 가장 모자란 만큼 [m])
          + w_dev x (계획에서 dev_ok 를 넘게 벗어난 만큼 [m]).  뒤의 두 항은 이 저장소에서 더했다.
+    basis: 'wavelet' (db4 의 가장 거친 계수) 또는 'spline' (제어점 5개씩의 주기 3차 스플라인, 비교용).
     dn [m], dv [m/s]: 계수를 움직이는 범위. prev: 지난 학습에서 고른 계획 (있으면 base 와 함께 가장 먼저 달려 본다).
     """
     tr, p = scene.track, scene.params
     b = SimpleNamespace(s=base.s, n=base.col("ey"), v=base.col("vx"), xi=base.col("epsi"))
-    basis = TrajBasis(tr.length)
+    basis = BASES[basis](tr.length)
     cand = CandidateTraj(tr, b, basis, lambda s: np.asarray(tr.half_width(s), float) - 0.5 * p.body_width - lim.margin,
                          lim.v_min, lim.v_max)
     car = Scene(tr, p, scene.grade, ModelCar(p, mdl, scene.grade))
@@ -108,7 +109,7 @@ def choose_plan(scene, mdl, base, lim, prev=None, n_init=20, n_trials=50, seed=0
     if prev is not None:
         f = lambda s, a: basis.coeffs(np.interp(basis.s, s, a, period=tr.length))  # noqa: E731
         x0.append(np.concatenate([f(prev.s, prev.n) - basis.coeffs(cand.nb), f(prev.s, prev.v) - basis.coeffs(cand.vb)]))
-    fail, runs = 2.0 * base.lap_time, []
+    fail, runs, last = 2.0 * base.lap_time, [], {}
 
     def score(th):
         ref = _reference(tr, cand.profile(th), basis.s)
@@ -123,6 +124,7 @@ def choose_plan(scene, mdl, base, lim, prev=None, n_init=20, n_trials=50, seed=0
         else:
             y = fail - 0.5 * base.lap_time * r.log["s"][-1] / tr.length
         runs.append((float(lap) if done else None, float(need - short.max())))
+        last["log"] = r.log
         return float(min(y, fail))
 
     t0 = time.perf_counter()
@@ -132,6 +134,8 @@ def choose_plan(scene, mdl, base, lim, prev=None, n_init=20, n_trials=50, seed=0
     info = dict(n_init=n_init, y=[round(float(v), 3) for v in o.Y], done=[q[0] is not None for q in runs], first=float(o.Y[0]),
                 best=float(o.y), best_at=i + 1, lap_base=runs[0][0], lap_best=runs[i][0], margin_best=runs[i][1],
                 theta=[round(float(v), 3) for v in o.x], wall_s=time.perf_counter() - t0)
+    score(o.x)                                                   # 고른 후보의 가상 주행 경로를 그림용으로 남긴다 (같은 계산의 반복)
+    info["virtual"] = {k: [round(float(v), 2) for v in last["log"][k][::2]] for k in ("s", "ey", "vx")}
     return BOPlan(cand.plan(o.x), runs[i][0] or base.lap_time), info
 
 

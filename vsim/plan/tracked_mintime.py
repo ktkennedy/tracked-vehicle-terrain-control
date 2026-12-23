@@ -104,10 +104,10 @@ def turn_budget(p: TrackedParams, soil: SoilParams, eta: float = 1.0) -> dict:
 
 
 def node_model(ey, epsi, vx, vy, r, uL, uR, kappa, theta, p, mdl: LearnedModel, dist_fn=None, op=M.NP,
-               use_fn=thrust_use):
-    """(s' [m/s], (ey', epsi', vx', vy', r') 의 시간 미분, (이용률 L, R))."""
-    d = None
-    if dist_fn is not None:
+               use_fn=thrust_use, d_fixed=None):
+    """(s' [m/s], (ey', epsi', vx', vy', r') 의 시간 미분, (이용률 L, R)). d_fixed: 마디에 미리 구해 둔 외란 (있으면 dist_fn 대신)."""
+    d = d_fixed
+    if d is None and dist_fn is not None:
         d = dist_fn(ca.horzcat(vx, vy, r, uL, uR))
     uR = (1.0 - mdl.wear) * uR                           # 외란의 특징은 명령한 uR, 힘은 전달된 uR 로
     sd, eyd, ed = M.frenet_kinematics((0.0, ey, epsi, vx, vy, r), kappa, op)
@@ -130,8 +130,10 @@ def initial_guess(kappa, ds, p: TrackedParams, soil: SoilParams, lim: TrackedPla
 
 def plan_tracked(scene: Scene, mdl: LearnedModel, lim: TrackedPlanLimits = TrackedPlanLimits(), M_nodes: int = 220,
                  W0: Optional[np.ndarray] = None, use_fn=thrust_use, defect_fn=step_defects,
-                 loss_fn=ground_losses, max_iter: int = 600) -> TrackedPlan:
+                 loss_fn=ground_losses, max_iter: int = 600, d_nodes: Optional[np.ndarray] = None) -> TrackedPlan:
     """mdl 의 모델로 최소 시간 궤적을 푼다. W0 (M, 7) 이 있으면 그 해에서 출발한다.
+    d_nodes (M, 3): 마디마다 미리 구해 둔 외란 가속도. 주면 mdl 의 GP 를 최적화 안에 넣지 않고 이 값을 상수로 더한다
+    (Su 외 2023 처럼 GP 를 최적화 전에 평가하는 방식).
     use_fn, defect_fn, loss_fn 은 바꿔 끼울 수 있는 식."""
     tr, p = scene.track, scene.params
     n = int(M_nodes)
@@ -142,15 +144,16 @@ def plan_tracked(scene: Scene, mdl: LearnedModel, lim: TrackedPlanLimits = Track
     hw = np.asarray(tr.half_width(s), float) - 0.5 * p.body_width - lim.margin
 
     # 마디 하나의 식을 함수로 만들어 M 번 부른다 (식 그래프가 작다)
-    z, k_, t_ = ca.SX.sym("z", NV), ca.SX.sym("k"), ca.SX.sym("th")
+    z, k_, t_, d_ = ca.SX.sym("z", NV), ca.SX.sym("k"), ca.SX.sym("th"), ca.SX.sym("d", 3)
     q = [z[j] * SCALE[j] for j in range(NV)]
-    sd, xd, use = node_model(*q, k_, t_, p, mdl, mdl.disturbance_ca(), M.CA, use_fn)
+    sd, xd, use = node_model(*q, k_, t_, p, mdl, None if d_nodes is not None else mdl.disturbance_ca(), M.CA, use_fn,
+                             d_fixed=None if d_nodes is None else d_)
     loss = sum(loss_fn(q[2], q[3], q[4], q[5], (1.0 - mdl.wear) * q[6], p.with_(g=p.g * ca.cos(t_)), mdl.soil, M.CA))
-    node = ca.Function("node", [z, k_, t_], [ca.vertcat(*[e / sd for e in xd]), 1.0 / sd, ca.vertcat(*use), sd,
+    node = ca.Function("node", [z, k_, t_, d_], [ca.vertcat(*[e / sd for e in xd]), 1.0 / sd, ca.vertcat(*use), sd,
                                              1e-6 * loss / sd]).expand()
 
     Z = ca.MX.sym("Z", NV, n)
-    D, T, U, SD, E = node.map(n)(Z, ca.DM(kap).T, ca.DM(th).T)          # D (5, n): 호 길이 미분
+    D, T, U, SD, E = node.map(n)(Z, ca.DM(kap).T, ca.DM(th).T, ca.DM(np.zeros((n, 3)) if d_nodes is None else np.asarray(d_nodes, float)).T)         # D (5, n): 호 길이 미분
     roll = lambda A: ca.horzcat(A[:, 1:], A[:, 0])  # noqa: E731
     X = Z[:5, :] * ca.repmat(ca.DM(SCALE[:5]), 1, n)
     Xn, Dn = roll(X), roll(D)
