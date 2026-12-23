@@ -265,7 +265,7 @@ The best candidate is then driven on the simulated vehicle, and its log goes int
 | Score | lap time | lap time plus margin and deviation penalties |
 | Validation | simulation and hardware | simulation only |
 
-The virtual laps use a faster MPC that solves two quadratic programs per step instead of a full nonlinear program. The real lap uses the original MPC. One update takes about 2 to 5 minutes on one CPU core.
+The virtual laps use a faster MPC that solves two quadratic programs per step instead of a full nonlinear program. The real lap uses the original MPC. One update took 1.5 to 5 minutes on one CPU core.
 
 Code: [`bo_road.py`](bo_road.py) (score, virtual vehicle), [`bo_traj.py`](vsim/plan/bo_traj.py) (wavelets, optimiser), [`qp.py`](vsim/tracked/qp.py) (fast MPC)
 
