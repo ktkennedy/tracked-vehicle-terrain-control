@@ -324,7 +324,14 @@ python -m pytest -q
 
 ### 2. 들어 있는 도로에서 달리기
 
-| 순서 | 명령 | 하는 일 | 걸리는 시간 | `runs/`에 생기는 파일 |
+```
+python drive_road.py maps/tracked_hill12
+python drive_road.py maps/tracked_hill12 --model theory
+python learn_road.py maps/tracked_hill12
+python learn_road.py maps/tracked_hill12 --bo
+```
+
+| 순서 | 명령 | 하는 일 | 걸리는 시간(대략) | `runs/`에 생기는 파일 |
 |:---:|---|---|---|---|
 | 1 | `python drive_road.py maps/tracked_hill12` | 한 바퀴. 계획과 제어기가 흙을 정확히 압니다. | 20초 | `road_tracked_hill12_real.html`, `.json` |
 | 2 | `python drive_road.py maps/tracked_hill12 --model theory` | 흙을 잘못 알고 한 바퀴. 이 도로에서는 도로를 벗어납니다. | 20초 | `road_tracked_hill12_theory.html`, `.json` |
@@ -343,6 +350,14 @@ python -m pytest -q
 4. **그 칸에 적힌 명령을 차례로 실행합니다.** 명령에는 방금 적은 맵 이름이 이미 들어 있고, 명령마다 복사 단추가 있습니다.
 
 <img src="docs/media/save_box.png" width="360" alt="맵 이름, 맵 파일 받기 단추, 명령 세 개가 있는 저장 칸">
+
+맵 이름이 `my_road`라면 명령은 다음과 같습니다.
+
+```
+python drive_road.py ~/Downloads/my_road.zip
+python learn_road.py maps/my_road
+python learn_road.py maps/my_road --bo
+```
 
 | 순서 | 명령 | 하는 일 | 생기는 파일 |
 |:---:|---|---|---|

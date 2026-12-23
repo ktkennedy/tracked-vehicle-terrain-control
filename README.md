@@ -324,7 +324,14 @@ python -m pytest -q
 
 ### 2. Drive an included road
 
-| Step | Command | What it does | Time | Files written to `runs/` |
+```
+python drive_road.py maps/tracked_hill12
+python drive_road.py maps/tracked_hill12 --model theory
+python learn_road.py maps/tracked_hill12
+python learn_road.py maps/tracked_hill12 --bo
+```
+
+| Step | Command | What it does | Time, about | Files written to `runs/` |
 |:---:|---|---|---|---|
 | 1 | `python drive_road.py maps/tracked_hill12` | One lap. The planner and the controller know the soil. | 20 s | `road_tracked_hill12_real.html`, `.json` |
 | 2 | `python drive_road.py maps/tracked_hill12 --model theory` | One lap with the wrong soil. On this road the vehicle leaves the road. | 20 s | `road_tracked_hill12_theory.html`, `.json` |
@@ -343,6 +350,14 @@ Each command prints one line per lap and opens its `.html` in the browser when i
 4. **Run the commands shown in that box.** They already contain your map name, and each has a copy (복사) button.
 
 <img src="docs/media/save_box.png" width="360" alt="The save box with the map name, the download button and the three commands">
+
+With the map name `my_road` the commands are:
+
+```
+python drive_road.py ~/Downloads/my_road.zip
+python learn_road.py maps/my_road
+python learn_road.py maps/my_road --bo
+```
 
 | Step | Command | What it does | Files written |
 |:---:|---|---|---|
