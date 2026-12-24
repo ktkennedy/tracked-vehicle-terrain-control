@@ -156,6 +156,10 @@ Lap times in seconds for noise seeds 0 / 1. The lap before learning takes 47.4 s
 
 In the GP residual runs BO keeps the first plan as its base, as in that paper. The planner did not converge with the GP inside it, so the planner-and-controller comparison evaluates the GP before the optimisation and adds it as a constant at each node, as Su et al. (2023) do. To recompute: `python -m vsim.experiments.ablation` (about 1 hour on 4 cores) and `python -m vsim.experiments.figures --only ablation`.
 
+### Methods from three other papers
+
+The main comparisons of Zhang et al. 2024 (coupled shear model and MPC by prediction model), Dallas et al. 2021 (online soil estimation by UKF for planning and control, 27 paired runs) and Trivedi et al. 2024 (GP residual with variance-tightened MPPI) were repeated on this vehicle. What was kept, what was changed and what did not reproduce is in [docs/papers.md](docs/papers.md).
+
 ### Does a Gaussian process help on top of identification?
 
 Not in this study. In this test the track wear is deliberately left out of the identified model at a 6 % grade, so that the GP has something to learn.

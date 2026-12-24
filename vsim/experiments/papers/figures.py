@@ -96,8 +96,9 @@ def fig_dallas() -> None:
 
 def fig_trivedi() -> None:
     d = load("papers", "trivedi.json")
-    col = dict(uni=GREY, edd5=YELLOW, gp_mean=AQUA, gp=BLUE)
-    lab = dict(uni="unicycle", edd5="5-parameter kinematic", gp_mean="GP mean only", gp="GP + chance constraints")
+    col = dict(uni=GREY, edd5=YELLOW, gp_mean=AQUA, gp_tight=PURPLE, gp_low=ORANGE, gp=BLUE)
+    lab = dict(uni="unicycle", edd5="5-parameter kinematic", gp_mean="GP mean only", gp_tight="GP + tightening",
+               gp_low="GP + tightening + variance cost x0.1", gp="GP + tightening + variance cost")
     terr = ("real", "sand", "theory")
     fig, ax = plt.subplots(1, 4, figsize=(18.5, 4.2))
     for k, task in enumerate(("circle", "square")):
@@ -107,29 +108,29 @@ def fig_trivedi() -> None:
                 v = [r["rmse"] for r in d["tracking"] if r["task"] == task and r["terrain"] == t and r["method"] == m]
                 mean.append(np.mean(v))
                 sd.append(np.std(v))
-            ax[k].bar(np.arange(3) + (j - 1.5) * 0.2, mean, 0.2, yerr=sd, color=col[m], label=lab[m], error_kw=dict(lw=1, ecolor=INK2))
+            ax[k].bar(np.arange(3) + (j - 2.5) * 0.14, mean, 0.14, yerr=sd, color=col[m], label=lab[m], error_kw=dict(lw=1, ecolor=INK2))
         ax[k].set_xticks(np.arange(3), terr)
         ax[k].set(ylabel="RMS distance to centreline [m]", title=f"{task.capitalize()} track, 100 m at 4 m/s target")
         ax[k].grid(axis="y", color=GRID)
-    ax[0].legend(fontsize=9)
+    h, l_ = ax[1].get_legend_handles_labels()
+    fig.legend(h, l_, loc="upper center", ncol=6, fontsize=9.5, bbox_to_anchor=(0.5, 1.07))
     for j, m in enumerate(col):
-        ax[2].bar(np.arange(3) + (j - 1.5) * 0.2, [d["avoid_table"][f"{t}:{m}"]["success"] for t in terr], 0.2, color=col[m])
+        ax[2].bar(np.arange(3) + (j - 2.5) * 0.14, [d["avoid_table"][f"{t}:{m}"]["success"] for t in terr], 0.14, color=col[m])
     n = d["avoid_table"]["real:gp"]["n"]
     ax[2].set_xticks(np.arange(3), terr)
     ax[2].set(ylabel=f"successful runs out of {n}", title="Obstacle avoidance", ylim=(0, n + 1))
     ax[2].grid(axis="y", color=GRID)
-    for j, m in enumerate(("gp_mean", "gp")):
+    for j, m in enumerate(("gp_mean", "gp_tight", "gp_low", "gp")):
         mean = [np.mean([r["rmse"] for r in d["ood"] if r["terrain"] == t and r["method"] == m]) for t in terr]
-        out = [np.mean([r["out_frac"] for r in d["ood"] if r["terrain"] == t and r["method"] == m]) for t in terr]
-        ax[3].bar(np.arange(3) + (j - 0.5) * 0.3, mean, 0.3, color=col[m], label=lab[m])
-        for x, y, o in zip(np.arange(3) + (j - 0.5) * 0.3, mean, out):
-            ax[3].text(x, y, f"{100 * o:.0f} %", ha="center", va="bottom", fontsize=8.5, color=INK2)
+        out = [np.mean([r["v_mean"] for r in d["ood"] if r["terrain"] == t and r["method"] == m]) for t in terr]
+        ax[3].bar(np.arange(3) + (j - 1.5) * 0.2, mean, 0.2, color=col[m])
+        for x, y, o in zip(np.arange(3) + (j - 1.5) * 0.2, mean, out):
+            ax[3].text(x, y, f"{o:.1f}", ha="center", va="bottom", fontsize=8.5, color=INK2)
     ax[3].set_xticks(np.arange(3), terr)
     ax[3].set(ylabel="RMS distance to centreline [m]", title="Circle at 4.5 m/s, GP trained up to 3 m/s")
     ax[3].grid(axis="y", color=GRID)
-    ax[3].legend(fontsize=9)
     save(fig, "papers_trivedi.png", NOTE + " Bars: mean of 3 runs, whiskers: standard deviation. Numbers on the right panel: "
-         "share of the run outside the 2 m lane.")
+         "mean speed driven [m/s].")
 
 
 FIGS = dict(zhang=fig_zhang, dallas=fig_dallas, trivedi=fig_trivedi)

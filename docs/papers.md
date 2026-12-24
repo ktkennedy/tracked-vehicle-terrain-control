@@ -8,7 +8,7 @@ The main comparison of three papers on tracked and skid-steer vehicles was repea
 |---|---|---|---|
 | Zhang et al. 2024 (IEEE T-IV) | Shear model coupling longitudinal and lateral slip; path-tracking MPC by model | `python -m vsim.experiments.papers.zhang` | 5 min |
 | Dallas et al. 2021 (IEEE T-VT) | Online soil estimation (UKF) fed to planning and control | `python -m vsim.experiments.papers.dallas` | 10 min |
-| Trivedi et al. 2024 (arXiv:2411.03289) | GP residual on velocities; MPPI with margins tightened by the variance | `python -m vsim.experiments.papers.trivedi` | 1 h |
+| Trivedi et al. 2024 (arXiv:2411.03289) | GP residual on velocities; MPPI with margins tightened by the variance | `python -m vsim.experiments.papers.trivedi` | 1 to 2 h |
 
 `python -m vsim.experiments.papers.figures` redraws the figures. The data are in `results/papers/*.json`.
 
@@ -106,3 +106,82 @@ For 4 of the 27 conditions the first plan did not solve. Means over the 22 pairs
 - **Convergence within 10 %:** $k_F$ 23/23, $\mu_t$ 23/23, $K$ 17 to 20/23, $f_r$ 0/23. $f_r$ was always 16 to 38 % high, apparently because drag terms present only in the plant are absorbed into it. This differs from the paper, where convergence was rare for lack of lateral excitation; this course has two U-turns.
 - 2 of 92 replans did not solve and the previous plan was kept.
 - 22 pairs do not resolve the difference in largest deviation (p = 0.16).
+
+## 3. Trivedi et al. 2024: GP residual on velocities and MPPI with variance-tightened margins
+
+**The paper.** On a small four-wheel skid-steer robot (top speed 2 m/s) the state is $[X, Y, \theta, v, \omega]$ and the input $[v_{ref}, \omega_{ref}]$. A GP residual is added to the two velocity updates. Its variance enters the cost and tightens the lane half-width and the obstacle distance:
+
+$$
+\bar r = r - \sqrt{\chi^2_2(p_x)\,\lambda_{\max}(\Sigma_{XY})}, \qquad
+\bar d = d - \Phi^{-1}(p_x)\sqrt{n^\top \Sigma_{XY}\, n}
+$$
+
+Against a unicycle and a five-parameter kinematic model it reports 31 mm against 113 and 92 mm RMS error on a circle on grass, and 29/33 against 22 and 25 successful obstacle runs.
+
+**Here.** Equations 1 to 4, 10 to 12, 14 and 16 of the paper are implemented in numpy. The nominal model is a dynamic unicycle fitted to data, with one GP pair per terrain (three soils) and a weighted sum. Six methods:
+
+- `uni`: $v = v_{ref}$, $\omega = \omega_{ref}$
+- `edd5`: track ICR kinematics with two track gains, fitted per terrain
+- `gp_mean`: GP mean only
+- `gp_tight`: GP mean and tightening
+- `gp_low`: as `gp` with one tenth of the variance cost
+- `gp`: GP mean, tightening and variance cost (the configuration of the paper)
+
+The paper gives no value for the weight of the variance cost, and it changes the outcome, so three values were run.
+
+| | Paper | Here |
+|---|---|---|
+| Vehicle | small wheeled skid-steer, 2 m/s, simulation and hardware | 15 t tracked, 4 m/s target, simulation with assumed values |
+| Computation | GPU, 20 Hz | CPU numpy, 0.07 to 0.15 s per step (not real time) |
+| Samples, horizon, training points | 300 training points (sample count not given) | 400 samples, 15 steps, 200 training points per terrain |
+| Cost weights, noise, temperature | not given | chosen here (see the module header) |
+| Slip cost | yes | no (the model has no lateral velocity) |
+| MPPI noise | not described | held over 5 steps (below) |
+| Terrain weights | convex problem with an L1 term | non-negative least squares with exponential smoothing |
+| Five-parameter model | EDD5 | built from ICR kinematics (not checked against the paper's equations) |
+
+The vehicle responds slowly: about half the commanded yaw rate, after about one second. With noise drawn independently at every step MPPI did not improve the late part of the horizon and tracking failed. Holding the noise over five steps fixed this. It is not in the paper and is applied to all methods.
+
+![Comparison after Trivedi et al.](figures/papers_trivedi.png)
+
+**Tracking (100 m, 4 m/s target, mean of 3).** RMS distance to the centreline [m], mean speed [m/s] in brackets.
+
+| Task, soil | `uni` | `edd5` | `gp_mean` | `gp_tight` | `gp_low` | `gp` |
+|---|---:|---:|---:|---:|---:|---:|
+| Circle, real | 0.18 (3.7) | 0.27 (3.9) | 0.45 (3.9) | 0.45 (3.9) | 0.34 (3.8) | **0.17** (3.4) |
+| Circle, sand | 0.11 (3.8) | 0.13 (4.0) | 0.08 (4.0) | 0.08 (4.0) | **0.05** (4.0) | 0.06 (3.6) |
+| Circle, theory | 0.09 (3.9) | 0.08 (4.2) | 0.06 (4.0) | 0.07 (4.0) | **0.03** (4.0) | 0.22 (3.8) |
+| Square, real | 0.82 (2.6) | **0.22** (2.0) | 0.96 (2.7) | 0.94 (2.7) | 0.34 (0.7) | 1.07 (2.1) |
+| Square, sand | 0.28 (3.0) | **0.15** (2.3) | 0.60 (3.3) | 0.58 (3.0) | 0.23 (0.7) | 1.27 (1.4) |
+| Square, theory | 0.29 (3.1) | 0.31 (2.5) | 0.56 (3.5) | 0.55 (3.5) | **0.25** (0.9) | 1.16 (1.6) |
+
+**Obstacle avoidance (33 runs per soil, 99 in total).**
+
+| | `uni` | `edd5` | `gp_mean` | `gp_tight` | `gp_low` | `gp` |
+|---|---:|---:|---:|---:|---:|---:|
+| Success | 56 | 65 | 77 | **78** | **78** | 32 |
+| Collision | 42 | 29 | **6** | 8 | 17 | 15 |
+| Not at the goal within 30 s | 1 | 5 | 16 | 13 | 4 | 52 |
+| Time to goal when successful [s] | 10.5 | 11.8 | 12.2 | 12.4 | 12.6 | 11.2 |
+
+**Outside the training speed (trained up to 3 m/s, circle with a 4.5 m/s target).**
+
+| Soil | `gp_mean` | `gp_tight` | `gp_low` | `gp` |
+|---|---:|---:|---:|---:|
+| real | 0.53 (4.2) | 0.53 (4.2) | 0.50 (4.2) | **0.05** (2.2) |
+| sand | 0.14 (4.4) | 0.14 (4.4) | 0.10 (4.4) | **0.01** (2.5) |
+| theory | 0.10 (4.4) | 0.10 (4.4) | 0.08 (4.4) | 0.07 (2.4) |
+
+- **The tracking result of the paper (GP about three times more accurate) was not reproduced.** On the circle the GP methods were best or worst depending on soil and weight; on the square the five-parameter model was best. `gp_low` has a small error on the square because it crawled at 0.7 to 0.9 m/s.
+- **In obstacle avoidance the GP models were better.** Collisions fell from 42 (unicycle) and 29 (five-parameter) to 6 with the GP mean, and successes rose from 56 and 65 to 77. Same direction as the paper.
+- **Tightening alone made no difference (78 against 77 successes, 8 against 6 collisions).** The margin shrank by 0.2 to 0.4 m inside the training range and 0.7 to 0.8 m outside it, so the larger uncertainty was detected, but with a 2 m half-width and these obstacles it did not change the behaviour.
+- **The variance cost decides the outcome.** With the full weight the vehicle slows to 2.2 to 2.5 m/s outside the training speed and the error falls to 0.01 to 0.07 m (0.10 to 0.53 m at 4.2 to 4.4 m/s with the mean only), but 52 of 99 obstacle runs do not reach the goal in time. With a tenth of it obstacle avoidance works and the vehicle no longer slows down. No value suited both tasks.
+- **One-step prediction error improves little with the GP** (real: $v$ 0.100 to 0.077 m/s, $\omega$ 0.030 to 0.028 rad/s), because the residual over 0.1 s is about as large as the measurement noise.
+- Three runs per tracking condition, 33 per soil for obstacles, one set of cost weights (three variance weights).
+
+## Taken together
+
+- Turning of a tracked vehicle needs a model with slip (section 1). A model with the wrong equations can still track once its values are fitted, but those values are then not physical.
+- Estimating the soil makes the vehicle follow its plan; it does not make it faster (section 2), as in Dallas et al. and in the earlier results here.
+- Uncertainty of a learned model can keep the vehicle out of unvisited speeds, but one weight that sets the caution decides the performance (section 3).
+- All three are simulations with assumed values. Sinkage and bulldozing on soft ground are in none of the models.
