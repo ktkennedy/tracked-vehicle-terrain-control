@@ -212,7 +212,98 @@ def fig_learning() -> None:
          "Lower right: the first 20 virtual laps are spread evenly (dotted line), the next 50 are chosen by the optimiser. Scores above the axis are cut off.", y=0.03)
 
 
-FIGS = dict(model=fig_model, tracking=fig_tracking, plan_control=fig_plan_control, energy=fig_energy, learning=fig_learning)
+AB_METHODS = (("track", "Learned model in MPC only"), ("opt", "Learned model in plan + MPC"), ("spline", "BO, spline (ablation 1)"),
+              ("noniter", "BO, non-iterative (ablation 2)"), ("proposed", "BO, wavelet, iterative"))
+AB_LEARN = {"gp": "GP residual on the nominal soil", "soil": "identified soil parameters"}
+
+
+def _xy(tr, s, ey):
+    return np.array([tr.frenet_to_global(float(a), float(b))[:2] for a, b in zip(s, ey)])
+
+
+def fig_ablation(road: str = "tracked_hill12", seed: int = 0) -> None:
+    """Nam 외의 그림 5 와 표 I 에 해당하는 그림: 방법마다 마지막 바퀴의 계획, BO 가상 주행, 실제 주행과 학습 횟수별 바퀴 시간."""
+    from matplotlib.collections import LineCollection
+    from vsim.track.track import Track
+    rows = [r for r in load("ablation", "ablation.json") if r["road"] == road]
+    tr = Track.load(os.path.join(ROOT, "maps", road))
+    left, right = tr.boundaries()
+    th = np.asarray(tr.grade(tr.s))
+    cxy = tr.xy(tr.s)
+    for learn, lname in AB_LEARN.items():
+        q = {r["method"]: r for r in rows if r["learn"] == learn and r["seed"] == seed and r.get("path")}
+        if not q:
+            continue
+        fig, axs = plt.subplots(2, 3, figsize=(15, 6.0), gridspec_kw=dict(wspace=0.03, hspace=0.3))
+        panels = [("nominal", "Nominal (before learning)")] + list(AB_METHODS)
+        lc = None
+        for ax, (key, title) in zip(axs.flat, panels):
+            for w in (left, right):
+                ax.plot(*np.vstack([w, w[:1]]).T, color="#999999", lw=1)
+            for m, col in ((th > 0.02, "#f3d9c9"), (th < -0.02, "#d5e6d9")):
+                ax.scatter(*cxy[m].T, s=70, color=col, lw=0, zorder=0)
+            ax.set_aspect("equal")
+            ax.axis("off")
+            r = q.get("track" if key == "nominal" else key)
+            if r is None:
+                ax.set_title(title + "\nnot run")
+                continue
+            if key == "nominal":
+                lap, path = r["laps"][0], r.get("path0")
+            else:
+                lap, path = r["laps"][-1], r["path"]
+            if path is None:
+                ax.set_title(title)
+                continue
+            P = _xy(tr, path["plan"]["s"], path["plan"]["ey"])
+            seg = np.stack([P, np.roll(P, -1, axis=0)], axis=1)
+            lc = LineCollection(seg, cmap="viridis", norm=plt.Normalize(0, 6), lw=3.2, zorder=2)
+            lc.set_array(np.asarray(path["plan"].get("vx", np.zeros(len(P)))))
+            ax.add_collection(lc)
+            if "virtual" in path:
+                ax.plot(*_xy(tr, path["virtual"]["s"], path["virtual"]["ey"]).T, color=INK, lw=1.4, ls=":", zorder=3)
+            D = _xy(tr, path["log"]["s"], path["log"]["ey"])
+            ax.plot(*D.T, color="#d62728", lw=1.6, zorder=4)
+            if not lap["completed"]:
+                ax.plot(*D[-1], "x", color=INK, ms=11, mew=2.5, zorder=5)
+            res = f"lap {lap['lap_time']:.1f} s" if lap["completed"] else "left the road"
+            ax.set_title(f"{title}\n{res}, max deviation {lap['dev_max']:.2f} m" + ("" if lap["success"] or not lap["completed"] else ", edge crossed"))
+        from matplotlib.lines import Line2D
+        h = [Line2D([], [], color=plt.cm.viridis(0.6), lw=3.2, label="plan (colour = speed)"), Line2D([], [], color=INK, lw=1.4, ls=":", label="virtual lap chosen by BO (learned model)"),
+             Line2D([], [], color="#d62728", lw=1.6, label="driven on the plant")]
+        fig.legend(handles=h, loc="lower center", ncol=3, bbox_to_anchor=(0.45, 0.0))
+        if lc is not None:
+            cb = fig.colorbar(lc, ax=axs, fraction=0.015, pad=0.01)
+            cb.set_label("planned speed [m/s]")
+        save(fig, f"ablation_paths_{learn}.png", f"Model learning: {lname}. Last lap of each method (after 5 learning updates; non-iterative: after its single update), noise seed {seed}. "
+             "Shaded: climb (orange) and descent (green). Assumed vehicle and soil.", y=0.0)
+
+    fig, axs = plt.subplots(1, 2, figsize=(13, 4.6), gridspec_kw=dict(wspace=0.18), sharey=True)
+    cols = dict(track=YELLOW, opt=ORANGE, spline=AQUA, noniter="#8e5bd1", proposed=BLUE)
+    for ax, (learn, lname) in zip(axs, AB_LEARN.items()):
+        for key, name in AB_METHODS:
+            for r in [r for r in rows if r["learn"] == learn and r["method"] == key and r["laps"]]:
+                laps = r["laps"]
+                if key == "noniter":
+                    x, y, ok = [5], [laps[-1]["lap_time"]], [laps[-1]["success"]]
+                else:
+                    x, y, ok = list(range(len(laps))), [w["lap_time"] for w in laps], [w["success"] for w in laps]
+                yy = [np.nan if v is None else v for v in y]
+                ax.plot(x, yy, color=cols[key], lw=2, ls="-" if r["seed"] == 0 else ":", marker="o", ms=0, label=name if r["seed"] == 0 else None)
+                for a, b, c in zip(x, y, ok):
+                    if b is None:
+                        ax.plot(a, 0.985, "x", color=cols[key], ms=8, mew=2.2, transform=ax.get_xaxis_transform(), clip_on=False)
+                    else:
+                        ax.scatter(a, b, s=46, edgecolors=cols[key], linewidths=1.8, zorder=3, facecolors=cols[key] if c else "white")
+        ax.set(title=f"Model learning: {lname}", xlabel="number of learning updates", xticks=range(6))
+        ax.grid(axis="y", color=GRID, lw=0.8)
+    axs[0].set_ylabel("lap time on the plant [s]")
+    axs[0].legend(loc="upper left", fontsize=9.5)
+    save(fig, "ablation_laps.png", "One lap per point; solid: noise seed 0, dotted: seed 1. Crosses at the top: left the road. Hollow: completed but the body crossed the road edge. "
+         "Update 0 is the nominal lap, shared by all methods.", y=-0.02)
+
+
+FIGS = dict(model=fig_model, tracking=fig_tracking, plan_control=fig_plan_control, energy=fig_energy, learning=fig_learning, ablation=fig_ablation)
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

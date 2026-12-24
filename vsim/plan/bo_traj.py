@@ -67,6 +67,28 @@ class TrajBasis:
         return dwt_periodic(y, self.levels)[0] / 2.0 ** (self.levels / 2)
 
 
+class SplineBasis:
+    """비교용 표현: 고르게 놓은 제어점 n_coef 개를 지나는 주기 3차 스플라인 (TrajBasis 와 같은 꼴, 행마다 합 1).
+
+    웨이블릿 대신 흔한 곡선 표현을 썼을 때의 차이를 보려는 것이다 (Nam 외의 ablation 1). 격자와 변수 수는 TrajBasis 와 같다.
+    """
+
+    def __init__(self, length: float, n_coef: int = 5, levels: int = 6):
+        from scipy.interpolate import CubicSpline
+        self.length, self.n_coef, self.levels = float(length), int(n_coef), int(levels)
+        self.M = self.n_coef * 2 ** self.levels
+        self.s = np.arange(self.M) * self.length / self.M
+        knots = np.arange(self.n_coef + 1) * self.length / self.n_coef
+        self.phi = np.stack([CubicSpline(knots, np.append(e, e[0]), bc_type="periodic")(self.s) for e in np.eye(self.n_coef)], axis=1)
+
+    def coeffs(self, y: np.ndarray) -> np.ndarray:
+        """제어점 자리의 값 (스플라인은 제어점을 지나므로 phi @ coeffs(y) 는 제어점에서 y 와 같다)."""
+        return np.asarray(y, float)[::2 ** self.levels]
+
+
+BASES = {"wavelet": TrajBasis, "spline": SplineBasis}
+
+
 class CandidateTraj:
     """기준 계획 + 계수 변화 -> MPC 가 쓰는 기준선 (중심선 격자의 ey_c, epsi_c, v_c)."""
 
@@ -188,4 +210,4 @@ def minimize_lcb(fun: Callable[[np.ndarray], float], lo: np.ndarray, hi: np.ndar
                     best_hist=np.minimum.accumulate(Y))
 
 
-__all__ = ["dwt_periodic", "idwt_periodic", "TrajBasis", "CandidateTraj", "BOResult", "minimize_lcb"]
+__all__ = ["dwt_periodic", "idwt_periodic", "TrajBasis", "SplineBasis", "BASES", "CandidateTraj", "BOResult", "minimize_lcb"]

@@ -168,7 +168,8 @@ def record(tr, model, pl, r, label):
     num = lambda v: v if isinstance(v, str) else (float(v) if np.isfinite(v) else None)  # noqa: E731
     return dict(kind="vsim_road_drive", map=tr.name, model=model, label=label, length=tr.length, plan_time=pl.lap_time,
                 metrics={k: num(v) for k, v in r.metrics.items()},
-                plan=dict(s=[round(float(v), 2) for v in pl.s], ey=[round(float(v), 2) for v in pl.col("ey")]),
+                plan=dict(s=[round(float(v), 2) for v in pl.s], ey=[round(float(v), 2) for v in pl.col("ey")],
+                          vx=[round(float(v), 2) for v in pl.col("vx")]),
                 horizon=dict(dt=r.pred_dt, s=np.round(r.pred[:, :, 0], 2).tolist(), ey=np.round(r.pred[:, :, 1], 2).tolist(),
                              ep_end=np.round(r.pred[:, -1, 2], 3).tolist()),
                 log={k: [round(float(v), 3) for v in r.log[k]] for k in ("t", "s", "ey", "epsi", "vx", "uL", "uR")})

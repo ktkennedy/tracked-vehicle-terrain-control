@@ -128,6 +128,38 @@ Each entry is **one lap**. "Kept" is the fastest lap that stayed on the road, wi
 
 An earlier version of this page reported BO as 7 to 15 s faster than the minimum-time plan on the two steep roads. Most of that gap came from the other side of the comparison. The minimum-time side used a rule that widened the margin and lowered the thrust budget after every edge crossing and never took this back, and the controller's road limit did not act. `python learn_road.py maps/tracked_hill12 --old-rule` runs that version.
 
+### Rerun with the comparison set of the paper
+
+The two comparisons and two ablations of Nam et al. ([arXiv:2601.21027](https://arxiv.org/abs/2601.21027)) were run on the 12 % course with one controller (the road-aware one). The model was learned in two ways. **GP residual** keeps the first soil guess and learns the remaining acceleration $d(v_x, v_y, r, u_L, u_R)$ with a GP, as that paper does (`--learn gp`). **Soil identification** is the default of this repository.
+
+| Method | Soil id.: after 5 | Soil id.: kept lap | GP residual: after 5 | GP residual: kept lap |
+|---|---:|---:|---:|---:|
+| Learned model in the controller only (`--fixed-plan`) | 47.8 / 47.7 | 47.4 / 47.3 | left road / 54.9 | 43.5 / 47.4 |
+| In planner and controller, budget fixed at 80 % (`--no-tune`) | 46.4 / 49.8 | 45.6 / 47.4 | no plan / left road | 47.4 / 47.4 |
+| BO, spline (`--bo --basis spline`) | 38.5 / 40.4 | 38.5 / 38.1 | 51.4 / 48.7* | 47.4 / 45.9 |
+| BO, non-iterative (`--bo --non-iterative 5`) | 43.1 / 39.9 | 43.1 / 39.9 | 46.3 / 47.7 | 46.3 / 47.7 |
+| BO, wavelet, iterative (`--bo`) | 44.4 / 39.8 | 38.1 / 39.1 | 43.4 / 50.5 | 43.4 / 46.9 |
+
+Lap times in seconds for noise seeds 0 / 1. The lap before learning takes 47.4 s. The kept lap is the fastest lap that stayed on the road, or 47.4 if no lap beat the one before learning. * marks a lap where the body crossed the road edge ([data](results/ablation/ablation.json), [log](results/ablation/log.txt)).
+
+![Last lap of each method, soil identification](docs/figures/ablation_paths_soil.png)
+
+![Last lap of each method, GP residual](docs/figures/ablation_paths_gp.png)
+
+![Lap time against learning updates](docs/figures/ablation_laps.png)
+
+- **With identified soil, BO cut the lap from 47 s to 38 to 40 s.** The lap time predicted by the virtual lap was within 1.7 s of the driven one on all 22 laps.
+- **With the GP residual no method got reliably faster.** 16 of the 22 candidates chosen by BO did not finish even their virtual lap, and for the 6 that did, prediction and reality differed by up to 12.6 s. The GP corrects accelerations but not the maximum thrust that sets the planner's thrust budget (47.2 kN assumed, 34.7 kN in the plant), and away from visited states it falls back to the first model. This is an interpretation of the cause; it was not tested in isolation.
+- **The advantage of wavelets over splines was not reproduced.** Number of variables (10), search range and number of virtual laps are the same.
+- **The benefit of iterating was not clear.** The six soil values can be identified from five laps on arbitrary trajectories.
+- One road, two seeds, one lap each. Lap times vary by about 2 s under the same conditions, so smaller differences do not rank the methods.
+
+In the GP residual runs BO keeps the first plan as its base, as in that paper. The planner did not converge with the GP inside it, so the planner-and-controller comparison evaluates the GP before the optimisation and adds it as a constant at each node, as Su et al. (2023) do. To recompute: `python -m vsim.experiments.ablation` (about 1 hour on 4 cores) and `python -m vsim.experiments.figures --only ablation`.
+
+### Methods from three other papers
+
+The main comparisons of Zhang et al. 2024 (coupled shear model and MPC by prediction model), Dallas et al. 2021 (online soil estimation by UKF for planning and control, 27 paired runs) and Trivedi et al. 2024 (GP residual with variance-tightened MPPI) were repeated on this vehicle. What was kept, what was changed and what did not reproduce is in [docs/papers.md](docs/papers.md).
+
 ### Does a Gaussian process help on top of identification?
 
 Not in this study. In this test the track wear is deliberately left out of the identified model at a 6 % grade, so that the GP has something to learn.
@@ -534,6 +566,7 @@ Code comments are in Korean.
 ## References
 
 - Y. Nam, J. Kim, K. Kang and C. Kwon, "Track-centric Iterative Learning for Global Trajectory Optimization in Autonomous Racing," [arXiv:2601.21027](https://arxiv.org/abs/2601.21027), 2026. Source of the Bayesian optimisation method.
+- S. Su, C. Hao, C. Weaver, C. Tang, W. Zhan and M. Tomizuka, "Double-iterative Gaussian process regression for modeling error compensation in autonomous racing," *IFAC-PapersOnLine*, 56(2), 2023.
 - J. Y. Wong, *Theory of Ground Vehicles*, Wiley.
 - Z. Janosi and B. Hanamoto, "The analytical determination of drawbar pull as a function of slip for tracked vehicles in deformable soils," 1961.
 - J. L. Martínez et al., "Approximating kinematics for tracked mobile robots," *Int. J. Robotics Research*, 2005.
